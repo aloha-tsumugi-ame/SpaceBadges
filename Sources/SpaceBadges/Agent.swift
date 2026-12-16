@@ -1,0 +1,281 @@
+import AppKit
+import ApplicationServices
+
+@main
+@MainActor
+final class Agent: NSObject, NSApplicationDelegate {
+    static let root =
+        Bundle.main.bundleURL.pathExtension == "app"
+        ? Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        : URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    static let local = root.appendingPathComponent(".local", isDirectory: true)
+    static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    static func main() {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.accessory)
+        let args = CommandLine.arguments
+        if args.contains("--check") || args.contains("--inspect") {
+            let online = checkSession()
+            let trusted = AXIsProcessTrusted()
+            print("gui=\(online) screens=\(NSScreen.screens.count) trusted=\(trusted)")
+            if online, let screen = Screen.current() {
+                let sample = AXProbe(diagnostics: true).sample(
+                    screen: screen, hosts: AXProbe.hostPIDs(), labels: .system())
+                print(
+                    "probe=\(sample.finding.rawValue) matched=\(sample.matched.count) unknown=\(sample.unknown)"
+                )
+                if args.contains("--inspect") {
+                    let outside = Diagnostic.offTiles(sample, pointer: NSEvent.mouseLocation, screen: screen)
+                    print("noHover=\(outside) distinct=\(Diagnostic.distinct(sample))")
+                    let now = Self.now
+                    var report = Diagnostic(mode: .readOnly, start: now)
+                    report.record(
+                        sample, at: now, offTiles: outside, plans: [], shown: [], pool: 0, query: 0, command: 0)
+                    if let event = report.events.first, let data = try? JSONEncoder().encode(event) {
+                        print(String(decoding: data, as: UTF8.self))
+                    }
+                }
+            }
+            return
+        }
+        if args.contains("--preview") {
+            do {
+                try FileManager.default.createDirectory(
+                    at: local, withIntermediateDirectories: true,
+                    attributes: [.posixPermissions: 0o700])
+                try Preview.save(to: local.appendingPathComponent("preview.png"))
+                print("preview=ok synthetic=11")
+            } catch { print("preview=writeFailed") }
+            return
+        }
+        let agent = Agent()
+        application.delegate = agent
+        withExtendedLifetime(agent) { application.run() }
+    }
+
+    let testing = CommandLine.arguments.contains("--control-test")
+    let replay = CommandLine.arguments.contains("--diagnostic-test")
+    private var testTrusted = false
+    private var testGuides = 0
+    private var testOK = false
+    private let guideKey = "SpaceBadgesDidOfferPermission"
+    var trusted: Bool { replay || (testing ? testTrusted : AXIsProcessTrusted()) }
+    var guided: Bool { testing ? testGuides > 0 : UserDefaults.standard.bool(forKey: guideKey) }
+
+    var engine = Engine()
+    let renderer = Renderer()
+    let queue = DispatchQueue(label: "local.spacebadges.read", qos: .userInitiated)
+    let labels = Labels.system()
+    var observedHosts: [Int32] = []
+    var refreshHosts: TimeInterval = 0
+    var timer: Timer?
+    var watchdog: Timer?
+    var inFlight = false
+    var asleep = false
+    var screenCheck: TimeInterval = 0
+    var sessionActive = false
+    var finished = false
+    var diagnostic: Diagnostic?
+    var deadline: Timer?
+    var summary = ""
+    var presented = 0
+    var singleKey: [String]?
+    var item: NSStatusItem!
+    let menu = NSMenu()
+    let stateLine = NSMenuItem()
+    let permissionLine = NSMenuItem()
+    let toggle = NSMenuItem()
+    let guide = NSMenuItem()
+    let result = NSMenuItem()
+    let recheck = NSMenuItem()
+    let primary = NSMenuItem()
+    let single = NSMenuItem()
+    let performance = NSMenuItem()
+    let stop = NSMenuItem()
+    let quit = NSMenuItem()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        menu.autoenablesItems = false
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.title = "SB"
+        item.button?.toolTip = "SpaceBadges"
+        item.menu = menu
+        func add(_ item: NSMenuItem, _ title: String, _ action: Selector? = nil) {
+            item.title = title
+            item.target = self
+            item.action = action
+            item.isEnabled = action != nil
+            menu.addItem(item)
+        }
+        add(stateLine, "SpaceBadges")
+        add(toggle, "一時停止", #selector(toggleEnabled))
+        menu.addItem(.separator())
+        add(permissionLine, "アクセシビリティ")
+        add(guide, "許可を案内（初回のみ）…", #selector(offer))
+        add(recheck, "許可を再確認", #selector(check))
+        menu.addItem(.separator())
+        add(primary, "診断開始（30秒）", #selector(startRead))
+        add(single, "仮バッジ1枚（30秒）", #selector(startSingle))
+        add(performance, "全件と性能を診断（30秒）", #selector(startPerformance))
+        add(stop, "診断を終了", #selector(end))
+        add(result, "診断未実施")
+        menu.addItem(.separator())
+        add(quit, "SpaceBadgesを終了", #selector(exitApp))
+        quit.keyEquivalent = "q"
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [
+            NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+            NSWorkspace.sessionDidResignActiveNotification,
+        ] {
+            workspace.addObserver(self, selector: #selector(sleepNow), name: name, object: nil)
+        }
+        for name in [
+            NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification,
+        ] {
+            workspace.addObserver(self, selector: #selector(wakeNow), name: name, object: nil)
+        }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(resetDisplay),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        refresh(force: true)
+        if testing {
+            DispatchQueue.main.async { self.exerciseControls() }
+        } else if replay {
+            startRead()
+        } else if CommandLine.arguments.contains("--read-only") {
+            startRead()
+        } else if CommandLine.arguments.contains("--single") {
+            startSingle()
+        } else if CommandLine.arguments.contains("--all") {
+            startPerformance()
+        } else {
+            schedule(0.01)
+        }
+    }
+
+    // Opening the running app from Finder is a fallback when macOS hides the status item.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !testing, !replay, presented == 0 else { return false }
+        check()
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        return false
+    }
+
+    func updateMenu() {
+        if replay { item.isVisible = false }
+        let unknown = engine.latest?.unknown ?? 0
+        stateLine.title = "SpaceBadges ・ \(engine.phase.rawValue)　表示 \(presented)　未判定 \(unknown)"
+        toggle.title = engine.enabled ? "一時停止" : "有効にする"
+        permissionLine.title = "アクセシビリティ ・ " + (engine.trusted ? "許可済み" : "未許可")
+        guide.isEnabled = !engine.trusted && !guided
+        guide.toolTip = Bundle.main.bundlePath
+        item.button?.title =
+            !engine.enabled ? "SB Ⅱ" : (!engine.trusted ? "SB !" : (diagnostic == nil ? "SB" : "SB ●"))
+        let ready = engine.ready && diagnostic == nil
+        primary.isEnabled = ready
+        single.isEnabled = ready
+        performance.isEnabled = ready
+        stop.isHidden = diagnostic == nil
+        result.title =
+            diagnostic.map { "\($0.mode.title) ・ 観測 \($0.events.count) 回" }
+            ?? (summary.isEmpty ? "診断未実施" : summary)
+    }
+
+    @objc func offer() {
+        guard !trusted, !guided else { return }
+        if testing {
+            testGuides += 1
+            updateMenu()
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "SpaceBadgesだけにアクセシビリティを許可"
+        alert.informativeText = """
+            システム設定 → プライバシーとセキュリティ → アクセシビリティ で、以下の SpaceBadges をオンにしてください。
+
+            \(Bundle.main.bundlePath)
+
+            その後、SB の「許可を再確認」を選びます。ターミナルへの許可は不要です。
+            """
+        alert.addButton(withTitle: "許可の案内を表示")
+        alert.addButton(withTitle: "キャンセル")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        UserDefaults.standard.set(true, forKey: guideKey)
+        let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
+        check()
+    }
+
+    @objc func toggleEnabled() {
+        if diagnostic != nil { finishDiagnostic() }
+        engine.configure(
+            enabled: !engine.enabled, trusted: trusted, awake: sessionActive && !asleep, reset: true)
+        invalidate()
+        updateMenu()
+        schedule(0.01)
+    }
+    @objc func check() {
+        refresh(force: true)
+        schedule(0.01)
+    }
+    @objc func sleepNow() {
+        asleep = true
+        if diagnostic != nil { finishDiagnostic() }
+        refresh(force: true)
+    }
+    @objc func wakeNow() {
+        asleep = false
+        check()
+    }
+    @objc func resetDisplay() {
+        renderer.reset()
+        check()
+    }
+    @objc func startRead() { begin(.readOnly) }
+    @objc func startSingle() { begin(.single) }
+    @objc func startPerformance() { begin(.all) }
+    @objc func end() {
+        finishDiagnostic()
+        schedule(0.01)
+    }
+    @objc func exitApp() { NSApp.terminate(nil) }
+    func applicationWillTerminate(_ notification: Notification) {
+        finished = true
+        timer?.invalidate()
+        watchdog?.invalidate()
+        if diagnostic != nil { finishDiagnostic() }
+        engine.clear()
+        renderer.reset()
+        if testing { print("controls=\(testOK && renderer.visible == 0 ? "pass" : "fail") quit=observed") }
+        NSStatusBar.system.removeStatusItem(item)
+    }
+
+    // Dispatch the real menu selectors inside a fresh instance. No OS permission prompt or AX access.
+    func exerciseControls() {
+        func execute(_ command: NSMenuItem) { menu.performActionForItem(at: menu.index(of: command)) }
+        let initiallyDenied = engine.phase == .denied && renderer.visible == 0 && guide.isEnabled
+        execute(guide)
+        offer()
+        let once = testGuides == 1 && !guide.isEnabled
+        execute(toggle)
+        let paused = engine.phase == .disabled && renderer.visible == 0
+        execute(toggle)
+        let deniedAgain = engine.phase == .denied
+        testTrusted = true
+        execute(recheck)
+        let restored = engine.ready && engine.phase == .idle && primary.isEnabled
+        testTrusted = false
+        execute(recheck)
+        let lost = engine.phase == .denied && renderer.visible == 0
+        let panel = Overlay()
+        let passive =
+            !panel.canBecomeKey && !panel.canBecomeMain && panel.ignoresMouseEvents && !panel.isVisible
+        testOK = initiallyDenied && once && paused && deniedAgain && restored && lost && passive
+        print(
+            "simulatedPermission=true guides=\(testGuides) pause=\(paused) resume=\(deniedAgain) restored=\(restored) loss=\(lost) passive=\(passive)"
+        )
+        execute(quit)
+    }
+}

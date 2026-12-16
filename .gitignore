@@ -1,0 +1,17 @@
+.build/
+.swiftpm/
+dist/
+.local/
+.DS_Store
+
+# Machine-specific records and original project brief
+/STATUS.md
+/TEST_REPORT.md
+/SpaceBadges_SPEC.md
+*.xcuserstate
+xcuserdata/
+.env
+.env.*
+*.p12
+*.mobileprovision
+*.dSYM/

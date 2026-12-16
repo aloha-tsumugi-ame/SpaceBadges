@@ -1,0 +1,35 @@
+# SpaceBadges for macOS
+
+[日本語](../README.md) · [MIT license](../LICENSE)
+
+SpaceBadges adds app icons and names to the expanded Spaces bar in Mission Control. You can scan the row without hovering over each thumbnail. A Split View Space gets one badge with both apps, provided both sides can be identified.
+
+![Illustration of a desktop, full-screen apps and a Split View pair](preview.png)
+
+*This illustration uses fictional apps and the actual badge renderer.*
+
+## Quick start
+
+This is a source preview developed on macOS 26.5.1 on Apple Silicon with one display. The deployment target is macOS 13. Other macOS versions are unverified. Use Xcode or Command Line Tools with Swift 5.9 or later and the macOS SDK.
+
+```sh
+git clone https://github.com/aloha-tsumugi-ame/SpaceBadges.git
+cd SpaceBadges
+swift test
+bash scripts/build.sh
+bash scripts/run.sh
+```
+
+1. **SB !** in the menu bar means SpaceBadges needs Accessibility permission. The app menu is in Japanese.
+2. Open **System Settings → Privacy & Security → Accessibility**. Add and enable **SpaceBadges**. Use `open -R "$PWD/dist/SpaceBadges.app"` to locate the app. Terminal needs no permission.
+3. Run `bash scripts/run.sh --check`. Look for `gui=true` and `trusted=true`. On a normal desktop, `probe=idle` is expected.
+4. Put an app in full screen, open Mission Control with Control + ↑ and expand the top strip. Click a Space or press Esc to dismiss. Select **一時停止** to pause, **有効にする** to resume, or **SpaceBadgesを終了** to quit.
+
+Keep the locally signed app in `dist/`. On subsequent launches, run `bash scripts/run.sh`. Stop it with `bash scripts/run.sh --stop`. If permission stops working after a rebuild, remove the old SpaceBadges entry in Accessibility and add the current app again. To uninstall, quit the app, remove that permission and delete the cloned folder.
+
+## Scope and privacy
+
+- The app targets the primary display. A regular desktop with windows tiled side by side has no badge. Smaller tiles can show icons only. Ambiguous matches and incomplete pairs are skipped.
+- Accessibility data varies across macOS versions and languages. Multiple full-screen windows from one app and Split View pairs can go unidentified. Split View has synthetic test coverage. The left and right badges still need visual verification on a real Mac.
+- The app works offline. It reads Accessibility information and may compare full-screen window titles in memory to resolve ambiguous Space labels. It does not record the screen or save those titles.
+- Optional 30-second diagnostics store counts, relative timings, geometry, anonymous IDs and match reasons locally under `.local/`. To report a problem, share reproduction steps, OS version, display count, language and expected vs. actual counts. Please omit private screenshots and raw diagnostics.
