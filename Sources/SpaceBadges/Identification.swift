@@ -104,7 +104,8 @@ struct FullScreenWindow: Hashable {
 }
 
 extension Resolver {
-    func resolveWithWindows(_ tile: TileAttributes, windows: [FullScreenWindow]) -> Match {
+    func resolveWithWindows(_ tile: TileAttributes, windows: [FullScreenWindow], complete: Bool = true) -> Match
+    {
         let original = resolve(tile)
         guard [.noMatch, .conflicting].contains(original.reason), !tile.multiple,
             tile.related.count <= 1, !tile.add
@@ -126,6 +127,7 @@ extension Resolver {
         guard !normalized.contains(where: { !labels.splits(of: $0).isEmpty }) else { return original }
 
         var winners = Set<AppIdentity>()
+        var qualified = Set<AppIdentity>()
         for window in windows where !window.title.isEmpty && appSet.contains(window.owner) {
             let app = window.owner
             let title = window.title
@@ -140,9 +142,23 @@ extension Resolver {
             else { continue }
             // If another app also has the same title or name, never prefer one by order.
             winners.insert(app)
+            // A successful read from another app can still disprove a match.
+            // For a partial catalog, require a whole owner + title template, a
+            // separate owner field, or an independently linked full-screen window.
+            if !normalized.isDisjoint(with: exact.subtracting([title]))
+                || normalized.contains(app.name) || normalized.contains(app.bundle)
+                || tile.identifier == app.bundle || !tile.related.isEmpty
+            {
+                qualified.insert(app)
+            }
         }
         if winners.count > 1 { return Match(.ambiguous) }
         guard let winner = winners.first else { return original }
+        if !complete {
+            guard qualified.contains(winner),
+                !apps.contains(where: { $0.app.name == winner.name && $0.app != winner })
+            else { return original }
+        }
         guard
             !apps.contains(where: {
                 $0.app != winner

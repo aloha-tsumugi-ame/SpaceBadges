@@ -314,16 +314,15 @@ final class AXProbe {
             }
         }
         guard !unresolved.isEmpty else { return result }
-        guard let windows = FullScreenWindows(deadline: deadline).collect(resolver.apps) else {
-            note("incompleteWindowLookup")
-            return result
-        }
-        if diagnostics { stats["fullWindows"] = windows.count }
+        let catalog = FullScreenWindows(deadline: deadline).collect(resolver.apps)
+        if !catalog.complete { note("incompleteWindowLookup") }
+        if diagnostics { stats["fullWindows"] = catalog.windows.count }
         for i in result.tiles.indices {
             guard let attr = unresolved[result.tiles[i].id], result.tiles[i].match.reason != .noFrame else {
                 continue
             }
-            result.tiles[i].match = resolver.resolveWithWindows(attr, windows: windows)
+            result.tiles[i].match = resolver.resolveWithWindows(
+                attr, windows: catalog.windows, complete: catalog.complete)
         }
         return result
     }
