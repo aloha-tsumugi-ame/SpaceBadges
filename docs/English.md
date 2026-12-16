@@ -30,6 +30,6 @@ Keep the locally signed app in `dist/`. On subsequent launches, run `bash script
 ## Scope and privacy
 
 - The app targets the primary display. A regular desktop with windows tiled side by side has no badge. Smaller tiles can show icons only. Ambiguous matches and incomplete pairs are skipped.
-- Accessibility data varies across macOS versions and languages. Multiple full-screen windows from one app and Split View pairs can go unidentified. Split View has synthetic test coverage. The left and right badges still need visual verification on a real Mac.
+- Accessibility data varies across macOS versions and languages. Multiple full-screen windows from one app and Split View pairs can go unidentified. On macOS 26.5.1 in Japanese, v0.3.0 displayed eight badges at once. The two app names, icons and order within one Split View badge were also visually confirmed. In a separate test, two full-screen Spaces from the same app were both skipped.
 - The app works offline. It reads Accessibility information and may compare full-screen window titles in memory to resolve ambiguous Space labels. It does not record the screen or save those titles.
 - Optional 30-second diagnostics store counts, relative timings, geometry, anonymous IDs and match reasons locally under `.local/`. To report a problem, share reproduction steps, OS version, display count, language and expected vs. actual counts. Please omit private screenshots and raw diagnostics.
