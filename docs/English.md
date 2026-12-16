@@ -10,7 +10,17 @@ SpaceBadges adds app icons and names to the expanded Spaces bar in Mission Contr
 
 ## Quick start
 
-This is a source preview developed on macOS 26.5.1 on Apple Silicon with one display. The deployment target is macOS 13. Other macOS versions are unverified. Use Xcode or Command Line Tools with Swift 5.9 or later and the macOS SDK.
+[**Download the macOS universal ZIP (v0.3.0)**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.3.0/SpaceBadges-v0.3.0-macOS-universal.zip) · [Release notes](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.3.0) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.3.0/SpaceBadges-v0.3.0-macOS-universal.zip.sha256)
+
+1. Extract the ZIP, move the SpaceBadges folder to a permanent location and open **SpaceBadges.app**.
+2. If **SB !** appears, go to **System Settings → Privacy & Security → Accessibility** and enable that copy of SpaceBadges. Choose **許可を再確認** in the SB menu.
+3. Open Mission Control with Control + ↑ and expand the top row. Choose **SpaceBadgesを終了** to quit.
+
+This ad hoc signed preview targets macOS 13 or later. Intel hardware is untested. It has no Developer ID signature or Apple notarization. macOS or your organization may block it. [Apple's guidance](https://support.apple.com/102445)
+
+## Build from source
+
+The app was developed on macOS 26.5.1 on Apple Silicon with one display. The deployment target is macOS 13. Other macOS versions are unverified. Use Xcode or Command Line Tools with Swift 5.9 or later and the macOS SDK.
 
 ```sh
 git clone https://github.com/aloha-tsumugi-ame/SpaceBadges.git

@@ -4,15 +4,26 @@
 
 上部の「操作スペース」バーを展開すると、フルスクリーンのサムネイルにアイコンと名前が並びます。1枚ずつポインタを合わせる必要はありません。
 
+[**macOS 用 ZIP をダウンロード（v0.3.0）**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.3.0/SpaceBadges-v0.3.0-macOS-universal.zip) · [リリース情報](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.3.0) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.3.0/SpaceBadges-v0.3.0-macOS-universal.zip.sha256)
+
 A macOS menu bar app that labels full-screen Spaces and identified Split View pairs in Mission Control. [English quick start](docs/English.md)
 
 ![通常のデスクトップには何も重ねず、フルスクリーンには1つ、Split Viewには左右2つのバッジを表示する例](docs/preview.png)
 
 *合成イメージ。架空のアプリと本体の描画処理を使っています。*
 
-> **プレビュー版** · ソースからビルドして使えます。macOS 26.5.1 の Apple Silicon Mac、主画面1台で開発しています。この環境では、Split View の左右のアイコンと名前が実際の並び順で表示されることを確認しています。
+## ZIP で使う
 
-## はじめに
+1. 上の ZIP を展開し、**SpaceBadges** フォルダを今後も使う場所に移します。
+2. フォルダ内の **SpaceBadges.app** を開きます。Xcode やターミナルは不要です。
+3. メニューバーに **SB !** が出たら、**システム設定 → プライバシーとセキュリティ → アクセシビリティ** で、そのアプリを追加してオンにします。**SB → 許可を再確認** を選びます。
+4. アプリをフルスクリーンにして Control ＋ ↑ を押し、上部のサムネイルを展開します。
+
+> **プレビュー版** · macOS 13 以上を対象とした Universal アプリです。Apple Silicon の macOS 26.5.1 で動作確認しました。Intel Mac での実行は未確認です。
+>
+> アドホック署名で、Developer ID 署名と Apple の公証はありません。macOS や組織の設定で起動が制限される場合があります。業務用 Mac では組織の管理ルールに従ってください。[Apple の案内](https://support.apple.com/ja-jp/102445)
+
+## ソースからビルドする場合
 
 Swift 5.9 以上と macOS SDK が必要です。Xcode または [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/) を使用します。ビルド対象は macOS 13 以上です。外部パッケージはありません。
 
@@ -30,9 +41,9 @@ bash scripts/run.sh
 
 **「!」はアクセシビリティの許可待ちです。** SpaceBadges は上部タイルの位置とアプリ名を読み取るためにこの権限を使います。
 
-1. メニューバーの **SB ! → 許可を案内（初回のみ）** を選びます。メニューが見つからない場合は、起動中の `dist/SpaceBadges.app` を Finder でもう一度開きます。
+1. メニューバーの **SB ! → 許可を案内（初回のみ）** を選びます。メニューが見つからない場合は、起動中の `SpaceBadges.app` を Finder でもう一度開きます。
 2. **システム設定 → プライバシーとセキュリティ → アクセシビリティ** で **SpaceBadges** をオンにします。ターミナルへの許可は不要です。
-3. **SB → 許可を再確認** を選びます。次のコマンドでも確認できます。
+3. **SB → 許可を再確認** を選びます。ソースからビルドした場合は次のコマンドでも確認できます。
 
 ```sh
 bash scripts/run.sh --check
@@ -45,7 +56,7 @@ bash scripts/run.sh --check
 
 ローカルのアドホック署名はビルドのたびに変わることがあります。特に更新後は、以前のビルドに対する許可が残っている可能性があります。
 
-1. 次のコマンドで、今使っているアプリのフルパスを表示してコピーします。
+1. ZIP 版は Finder でアプリを選び、⌥⌘C でパスをコピーします。ソース版は次のコマンドでパスを表示してコピーします。
 
    ```sh
    printf '%s\n' "$PWD/dist/SpaceBadges.app"
@@ -80,13 +91,13 @@ bash scripts/run.sh --check
 - [Accessibility API](https://developer.apple.com/documentation/applicationservices/axuielement_h) で上部の列とタイルの矩形を確認し、実行中のアプリ名や関連する全画面ウインドウと照合します。実アプリのアイコンをマウス操作が通過するパネルに描きます。
 - 名前で判定できない場合、全画面ウインドウのタイトル全体をメモリ内で照合することがあります。タイトルをバッジに表示したり、ファイルに記録したりしません。
 - 本体はオフラインで動作します。画面収録、入力監視、フルディスクアクセスは不要です。スクリーンショットや操作履歴を収集しません。
-- 明示的に開始した実機診断だけが、最大30秒分の件数、相対時刻、矩形、匿名ID、判定理由などを `.local/` に書き出します。診断ファイルはモードごとに上書きします。生のアプリ名、ウインドウ名、URL は記録しません。
+- 明示的に開始した実機診断だけが、最大30秒分の件数、相対時刻、矩形、匿名ID、判定理由などを `.local/` に書き出します。ZIP 版の保存先は展開した SpaceBadges フォルダと同じ階層にある `.local/` です。診断ファイルはモードごとに上書きします。生のアプリ名、ウインドウ名、URL は記録しません。
 
 ## 表示されないとき
 
-- **SB** の状態と `bash scripts/run.sh --check` の許可判定を確認してください。
+- **SB → 許可を再確認** を選びます。ソース版では `bash scripts/run.sh --check` も使えます。
 - 上部のサムネイルを展開します。通常のデスクトップに2つの窓を並べただけの場合、上部はデスクトップ1枚です。
-- **SB → 全件と性能を診断（30秒）** を選び、Mission Control を開いてから閉じます。30秒後に `swift scripts/report.swift` で一致数、未判定数、Split View の検出件数などを確認できます。「診断開始（30秒）」は観測専用のため、その間のバッジ表示は止まります。
+- **SB → 全件と性能を診断（30秒）** を選び、Mission Control を開いてから閉じます。30秒後にメニューで件数を確認します。ソース版では `swift scripts/report.swift` で一致数、未判定数、Split View の検出件数などを確認できます。「診断開始（30秒）」は観測専用のため、その間のバッジ表示は止まります。
 
 ## 確認できた範囲と制約
 
@@ -99,7 +110,7 @@ bash scripts/run.sh --check
 
 ## 更新・終了・削除
 
-**SB → SpaceBadgesを終了** または `bash scripts/run.sh --stop` で終了できます。更新するときは次の順で実行します。
+**SB → SpaceBadgesを終了** で終了できます。ZIP 版の更新は、終了後に新しい ZIP を展開し、アプリを入れ替えて許可を再確認します。ソース版の更新は次の順で実行します。
 
 ```sh
 bash scripts/run.sh --stop
@@ -110,7 +121,7 @@ bash scripts/run.sh
 bash scripts/run.sh --check
 ```
 
-削除するときはアプリを終了し、アクセシビリティの一覧から SpaceBadges を外して、クローンしたフォルダを削除します。初回案内の表示履歴も消す場合は、終了後に `defaults delete local.spacebadges.agent SpaceBadgesDidOfferPermission` を実行します。ログイン項目は登録しません。
+削除するときはアプリを終了し、アクセシビリティの一覧から SpaceBadges を外して、展開またはクローンしたフォルダを削除します。初回案内の表示履歴も消す場合は、終了後に `defaults delete local.spacebadges.agent SpaceBadgesDidOfferPermission` を実行します。ログイン項目は登録しません。
 
 ## 開発
 
