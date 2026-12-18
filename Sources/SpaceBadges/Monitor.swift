@@ -50,6 +50,7 @@ extension Agent {
             return
         }
         singleKey = nil
+        showDisplayResults([])
         diagnostic = Diagnostic(mode: mode, start: Self.now)
         deadline = once(30) { $0.end() }
         updateMenu()
@@ -63,6 +64,7 @@ extension Agent {
         singleKey = nil
         invalidate()
         let report = current.report(now: Self.now)
+        showDisplayResults(report.displaySummary)
         let unknown = report.samples.filter { $0.finding == .expanded }.map(\.unknown).max() ?? 0
         summary =
             "観測 \(report.samples.count)回 ・ 最大一致 \(report.peakMatched) ・ 非ホバー \(report.peakNoHoverApps)アプリ ・ 未判定最大 \(unknown)"
@@ -133,7 +135,7 @@ extension Agent {
         guard !finished else { return }
         refresh(force: false)
         if let diagnostic, !diagnostic.active(Self.now) { finishDiagnostic() }
-        guard replay || screens == Screen.connected() else {
+        guard replay || Screen.sameConfiguration(screens, Screen.connected()) else {
             resetDisplay()
             return
         }

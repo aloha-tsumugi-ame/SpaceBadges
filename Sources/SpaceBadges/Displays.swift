@@ -28,6 +28,12 @@ struct Screen: Equatable {
         }
     }
 
+    // NSScreen enumeration order is not part of the coordinate system. A real
+    // change of main display, scale or origin still invalidates pending reads.
+    static func sameConfiguration(_ before: [Screen], _ after: [Screen]) -> Bool {
+        before.sorted { $0.id < $1.id } == after.sorted { $0.id < $1.id }
+    }
+
     // All displays use the SAME upper-left AX origin. Only rounding is display-specific.
     var axFrame: CGRect {
         CGRect(

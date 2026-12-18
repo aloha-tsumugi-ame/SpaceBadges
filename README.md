@@ -4,7 +4,7 @@
 
 上部の「操作スペース」バーを展開すると、フルスクリーンのサムネイルにアイコンと名前が並びます。1枚ずつポインタを合わせる必要はありません。
 
-[**macOS 用 ZIP をダウンロード（v0.4.0）**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.0/SpaceBadges-v0.4.0-macOS-universal.zip) · [リリース情報](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.4.0) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.0/SpaceBadges-v0.4.0-macOS-universal.zip.sha256)
+[**macOS 用 ZIP をダウンロード（v0.4.1）**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.1/SpaceBadges-v0.4.1-macOS-universal.zip) · [リリース情報](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.4.1) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.1/SpaceBadges-v0.4.1-macOS-universal.zip.sha256)
 
 A macOS menu bar app that labels full-screen Spaces and Split View pairs across displays in Mission Control. [English quick start](docs/English.md)
 
@@ -14,9 +14,11 @@ A macOS menu bar app that labels full-screen Spaces and Split View pairs across 
 
 ## ZIP で使う
 
+起動すると、画面右上の時計の近くに **SpaceBadges** と表示されます。ここをクリックするとメニューが開きます。 見つからない場合は、Finder で起動中の `SpaceBadges.app` をもう一度開くと、ポインタの位置にメニューが出ます。
+
 1. 上の ZIP を展開し、**SpaceBadges** フォルダを今後も使う場所に移します。
 2. フォルダ内の **SpaceBadges.app** を開きます。Xcode やターミナルは不要です。
-3. メニューバーに **SB !** が出たら、**システム設定 → プライバシーとセキュリティ → アクセシビリティ** で、そのアプリを追加してオンにします。**SB → 許可を再確認** を選びます。
+3. メニューバーに **SpaceBadges 許可待ち** が出たら、**システム設定 → プライバシーとセキュリティ → アクセシビリティ** で、そのアプリを追加してオンにします。**SpaceBadges → 許可を再確認** を選びます。
 4. アプリをフルスクリーンにして Control ＋ ↑ を押し、上部のサムネイルを展開します。
 
 > **プレビュー版** · macOS 13 以上を対象とした Universal アプリです。Apple Silicon の macOS 26.5.1 で開発しています。Intel Mac での実行は未確認です。
@@ -25,9 +27,9 @@ A macOS menu bar app that labels full-screen Spaces and Split View pairs across 
 
 ## ディスプレイと表示の設定
 
-複数のディスプレイを接続すると、各画面の上部に展開されたサムネイルを自動で調べます。表示先を選ぶ操作は不要です。片方の一覧が閉じたり折り畳まれたりすると、その画面のバッジだけが消えます。画面の配置や倍率が変わると配置を計算し直します。
+**SpaceBadges** を開くと先頭にバージョンと接続画面数が出ます。画面数に2台までという制限はありません。複数のディスプレイを接続すると、各画面の上部に展開されたサムネイルを自動で調べます。表示先を選ぶ操作は不要です。片方の一覧が閉じたり折り畳まれたりすると、その画面のバッジだけが消えます。画面の配置や倍率が変わると配置を計算し直します。
 
-**SB → バッジの設定** で次の項目を変更できます。設定はこの Mac に保存されます。
+**SpaceBadges → バッジの設定** で次の項目を変更できます。設定はこの Mac に保存されます。
 
 | 項目 | 選択肢 | 初期値 |
 | --- | --- | --- |
@@ -55,15 +57,15 @@ bash scripts/build.sh
 bash scripts/run.sh
 ```
 
-テストが失敗0件で終わり、ビルド時に署名を検証した `dist/SpaceBadges.app` ができます。起動するとメニューバーに **SB** または **SB !** が現れます。Dock にはアイコンが出ません。次回からは同じフォルダで `bash scripts/run.sh` だけを実行します。
+テストが失敗0件で終わり、ビルド時に署名を検証した `dist/SpaceBadges.app` ができます。起動するとメニューバーに **SpaceBadges** または **SpaceBadges 許可待ち** が現れます。Dock にはアイコンが出ません。次回からは同じフォルダで `bash scripts/run.sh` だけを実行します。
 
-### 「SB !」が出たら
+### 「SpaceBadges 許可待ち」が出たら
 
-**「!」はアクセシビリティの許可待ちです。** SpaceBadges は上部タイルの位置とアプリ名を読み取るためにこの権限を使います。
+**「許可待ち」はアクセシビリティの許可が必要という意味です。** SpaceBadges は上部タイルの位置とアプリ名を読み取るためにこの権限を使います。
 
-1. メニューバーの **SB ! → 許可を案内（初回のみ）** を選びます。メニューが見つからない場合は、起動中の `SpaceBadges.app` を Finder でもう一度開きます。
+1. メニューバーの **SpaceBadges 許可待ち → 許可を案内（初回のみ）** を選びます。メニューが見つからない場合は、起動中の `SpaceBadges.app` を Finder でもう一度開きます。
 2. **システム設定 → プライバシーとセキュリティ → アクセシビリティ** で **SpaceBadges** をオンにします。ターミナルへの許可は不要です。
-3. **SB → 許可を再確認** を選びます。ソースからビルドした場合は次のコマンドでも確認できます。
+3. **SpaceBadges → 許可を再確認** を選びます。ソースからビルドした場合は次のコマンドでも確認できます。
 
 ```sh
 bash scripts/run.sh --check
@@ -104,7 +106,7 @@ bash scripts/run.sh --check
 | 通常のデスクトップ、デスクトップ上の左右整列、中央のウインドウ、追加ボタン | 非表示 |
 | 片側が不明、候補が複数、照合結果が矛盾 | 誤表示を避けるため非表示 |
 
-**SB → 一時停止** で表示と観測を止め、**有効にする** で再開します。`SB Ⅱ` は一時停止中、`SB ●` は30秒診断中です。
+**SpaceBadges → 一時停止** で表示と観測を止め、**有効にする** で再開します。`SpaceBadges 一時停止` は一時停止中、`SpaceBadges 診断中` は30秒診断中です。
 
 ## 仕組みとプライバシー
 
@@ -115,13 +117,13 @@ bash scripts/run.sh --check
 
 ## 表示されないとき
 
-- **SB → 許可を再確認** を選びます。ソース版では `bash scripts/run.sh --check` も使えます。
+- **SpaceBadges → 許可を再確認** を選びます。ソース版では `bash scripts/run.sh --check` も使えます。
 - 上部のサムネイルを展開します。通常のデスクトップに2つの窓を並べただけの場合、上部はデスクトップ1枚です。
-- **SB → 全件と性能を診断（30秒）** を選び、Mission Control を開いてから閉じます。30秒後にメニューで件数を確認します。ソース版では `swift scripts/report.swift` で一致数、未判定数、Split View の検出件数などを確認できます。「診断開始（30秒）」は観測専用のため、その間のバッジ表示は止まります。
+- **SpaceBadges → 全件と性能を診断（30秒）** を選び、Mission Control を開いてから閉じます。30秒後に **SpaceBadges → 画面ごとの診断結果** を開きます。たとえば3台を接続している場合、「同時に展開を検出　最大 3画面」なら、少なくとも1回は3画面の展開を同時に検出できています。画面番号は診断中だけの通し番号です。取得中断には一部のタイルを読み取れなかった回も含みます。表示指示の数は、実際に画面上で見えた数とは異なる場合があります。ソース版では `swift scripts/report.swift` で一致数、未判定数、Split View の検出件数などを確認できます。「診断開始（30秒）」は観測専用のため、その間のバッジ表示は止まります。
 
 ## 確認できた範囲と制約
 
-- 複数画面は主画面の左右・上下への配置、1倍と2倍の混在、片方だけの折り畳み・応答遅延、画面構成変更を合成テストで検証しました。複数の物理ディスプレイでの同時表示は未確認です。
+- 複数画面は主画面の左右・上下への配置、1倍と2倍の混在、片方だけの折り畳み・応答遅延、画面構成変更を合成テストで検証しました。v0.4.1 では、3画面のいずれかで取得に失敗する状況を合成データで90回試しました。複数の物理ディスプレイでの同時表示は未確認です。
 - v0.3.0 で同じアプリを別々に全画面にしたときに2枚が未判定になったため、v0.4.0 では他のアプリが応答しない場合も期限内で照合を続けます。アプリ名や所有ウインドウを確定できないタイルには表示しません。
 - 日本語環境の v0.3.0 では Split View の左右の名前・アイコンと順序を目視確認しています。macOS のバージョンや言語によって、上部の列や名前を取得できない場合があります。
 - 待機時の観測間隔は約320 ms、展開中は約100 msです。
@@ -130,7 +132,7 @@ bash scripts/run.sh --check
 
 ## 更新・終了・削除
 
-**SB → SpaceBadgesを終了** で終了できます。ZIP 版の更新は、終了後に新しい ZIP を展開し、アプリを入れ替えて許可を再確認します。ソース版の更新は次の順で実行します。
+**SpaceBadges → SpaceBadgesを終了** で終了できます。v0.4.0 以前のメニューは「SB」と表示されます。ZIP 版の更新は、終了後に新しい ZIP を展開し、アプリを入れ替えて許可を再確認します。ソース版の更新は次の順で実行します。
 
 ```sh
 bash scripts/run.sh --stop

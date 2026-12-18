@@ -61,9 +61,6 @@ extension Resolver {
         for field in names {
             let alternatives = labels.splits(of: field)
             if alternatives.isEmpty { continue }
-            func candidates(_ label: String) -> Set<AppIdentity> {
-                Set(apps.compactMap { $0.app.name == label || $0.app.bundle == label ? $0.app : nil })
-            }
             var options = Set<AppPair>()
             for (left, right) in alternatives {
                 let lhs = candidates(left)

@@ -17,6 +17,7 @@ struct Diagnostic {
         let finding: Finding
         let list: CGRect?
         let matched, unknown, displayed: Int
+        var partialRead: Bool? = nil
     }
     struct Measurement: Codable {
         let screen: Int
@@ -45,6 +46,30 @@ struct Diagnostic {
         let durationMS, peakMatched, peakNoHoverApps: Int
         let showMedianMS, hideMedianMS: Double?
         let samples: [Event]
+
+        // Aggregate by anonymized display ID, even when the AX traversal order changes.
+        // Displayed counts are draw requests, not proof of visibility on the monitor.
+        var displaySummary: [String] {
+            guard mode == .all else { return [] }
+            let observations = samples.flatMap(\.displays).filter { $0.screen > 0 }
+            let ids = Set(observations.map(\.screen)).sorted()
+            guard !ids.isEmpty else { return [] }
+            let simultaneous = samples.map { $0.displays.filter { $0.finding == .expanded }.count }.max() ?? 0
+            var lines = ["同時に展開を検出　最大 \(simultaneous)画面"]
+            for id in ids {
+                let records = observations.filter { $0.screen == id }
+                let open = records.filter { $0.finding == .expanded }
+                let timeouts = records.filter { $0.finding == .timeout || $0.partialRead == true }.count
+                let shown = open.map(\.displayed).max() ?? 0
+                let unknown = open.map(\.unknown).max() ?? 0
+                let suppressed = open.map { $0.matched - $0.displayed }.max() ?? 0
+                lines.append("画面\(id)　展開 \(open.count)回　表示指示 最大\(shown)枚　取得中断 \(timeouts)回")
+                if unknown > 0 || suppressed > 0 {
+                    lines.append("　未判定 最大\(unknown)枚　配置・アイコン取得不可 最大\(suppressed)枚")
+                }
+            }
+            return lines
+        }
     }
     let mode: Mode
     let start: TimeInterval
@@ -96,7 +121,8 @@ struct Diagnostic {
                 Display(
                     screen: screen, finding: sample.finding, list: sample.listFrame,
                     matched: sample.matched.count, unknown: sample.finding == .expanded ? sample.unknown : 0,
-                    displayed: shown.filter { $0.display == sample.display }.count))
+                    displayed: shown.filter { $0.display == sample.display }.count,
+                    partialRead: sample.partialRead ? true : nil))
             for tile in sample.tiles {
                 let aliases = tile.match.apps.compactMap { app -> Int? in
                     if ids[app.bundle] == nil { ids[app.bundle] = ids.count + 1 }

@@ -50,7 +50,7 @@ case "${1:-}" in
     if [[ -z "$(agent_pid)" ]]; then open -g "$app"; fi
     for i in {1..25}; do
       pid="$(agent_pid)"
-      if [[ -n "$pid" ]]; then echo "SpaceBadges 起動中 (PID $pid) ・ メニューバーの SB を確認してください。"; exit 0; fi
+      if [[ -n "$pid" ]]; then echo "SpaceBadges 起動中 (PID $pid) ・ メニューバーの SpaceBadges を確認してください。"; exit 0; fi
       sleep 0.2
     done
     echo '起動を確認できません。ログイン・ロック解除状態と署名を確認してください。' >&2

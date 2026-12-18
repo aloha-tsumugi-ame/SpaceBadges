@@ -91,9 +91,33 @@ final class Overlay: NSPanel {
         if !isVisible { orderFrontRegardless() }
     }
 }
+// A panel that is already visible in one Space must not be moved to a
+// different display when another row folds, times out or changes order.
+struct PanelSlots {
+    private(set) var active: [TileKey: Int] = [:]
+    private var free: [UInt32: [Int]] = [:]
+    private(set) var count = 0
+
+    mutating func assign(_ keys: Set<TileKey>) {
+        for (key, slot) in active where !keys.contains(key) {
+            active.removeValue(forKey: key)
+            free[key.display, default: []].append(slot)
+        }
+        for key in keys where active[key] == nil {
+            if let slot = free[key.display]?.popLast() {
+                active[key] = slot
+            } else {
+                active[key] = count
+                count += 1
+            }
+        }
+    }
+}
+
 @MainActor
 final class Renderer {
     private var pool: [Overlay] = []
+    private var slots = PanelSlots()
     private var icons: [AppIdentity: NSImage] = [:]
     var allocated: Int { pool.count }
     var visible: Int { pool.filter(\.isVisible).count }
@@ -103,26 +127,36 @@ final class Renderer {
     func reset() {
         hide()
         pool.removeAll()
+        slots = PanelSlots()
         icons.removeAll()
     }
-    func draw(_ badges: [Badge]) -> Set<TileKey> {
-        var displayed = Set<TileKey>()
-        for badge in badges where !displayed.contains(badge.key) {
-            let resolved = (badge.placement.hasIcon ? badge.apps : []).compactMap { app -> NSImage? in
-                if icons[app] == nil {
-                    icons[app] =
-                        NSRunningApplication.runningApplications(withBundleIdentifier: app.bundle)
-                        .first(where: { !$0.isTerminated && $0.localizedName == app.name })?.icon
-                }
-                return icons[app]
+    private func icon(for app: AppIdentity) -> NSImage? {
+        if let cached = icons[app] { return cached }
+        for process in NSRunningApplication.runningApplications(withBundleIdentifier: app.bundle)
+        where !process.isTerminated && process.localizedName == app.name {
+            if let image = process.icon ?? process.bundleURL.map({ NSWorkspace.shared.icon(forFile: $0.path) })
+            {
+                icons[app] = image
+                return image
             }
-            guard !badge.placement.hasIcon || resolved.count == badge.apps.count else { continue }
-            let index = displayed.count
-            if pool.count <= index { pool.append(Overlay()) }
-            pool[index].present(badge, icons: resolved)
-            displayed.insert(badge.key)
         }
-        for panel in pool.dropFirst(displayed.count) { panel.dismiss() }
+        return nil
+    }
+    func draw(_ badges: [Badge]) -> Set<TileKey> {
+        var ready: [TileKey: (Badge, [NSImage])] = [:]
+        for badge in badges where ready[badge.key] == nil {
+            let resolved = badge.placement.hasIcon ? badge.apps.compactMap(icon) : []
+            guard !badge.placement.hasIcon || resolved.count == badge.apps.count else { continue }
+            ready[badge.key] = (badge, resolved)
+        }
+        let displayed = Set(ready.keys)
+        slots.assign(displayed)
+        while pool.count < slots.count { pool.append(Overlay()) }
+        let occupied = Set(slots.active.values)
+        for index in pool.indices where !occupied.contains(index) { pool[index].dismiss() }
+        for (key, index) in slots.active {
+            if let (badge, images) = ready[key] { pool[index].present(badge, icons: images) }
+        }
         return displayed
     }
 }

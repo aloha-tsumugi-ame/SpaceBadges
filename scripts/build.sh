@@ -8,7 +8,7 @@ case "$mode" in
   *) echo '使い方: bash scripts/build.sh [--clean|--prepare|--prepared|--restore]' >&2; exit 2 ;;
 esac
 if [[ "$mode" != --prepare && -n "$(agent_pid)" ]]; then
-  echo '実行中の検証ビルドを保護しました。SBから終了するか bash scripts/run.sh --stop を実行してください。' >&2
+  echo '実行中の検証ビルドを保護しました。SpaceBadgesから終了するか bash scripts/run.sh --stop を実行してください。' >&2
   exit 1
 fi
 if [[ -e "$app" && "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" != local.spacebadges.agent ]]; then

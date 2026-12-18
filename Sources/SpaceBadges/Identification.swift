@@ -8,6 +8,26 @@ struct AppIdentity: Hashable {
 struct Candidate {
     let pid: Int32
     let app: AppIdentity
+    let names: Set<String>
+
+    // Dock and NSRunningApplication can use different localized product names.
+    // Keep the running identity intact for PID checks, display and icon lookup.
+    init(pid: Int32, app: AppIdentity, bundleURL: URL? = nil) {
+        self.pid = pid
+        self.app = app
+        var labels: Set<String> = [app.name]
+        if let url = bundleURL, url.pathExtension == "app" {
+            labels.insert(url.deletingPathExtension().lastPathComponent)
+        }
+        switch app.bundle {
+        case "com.apple.Terminal": labels.formUnion(["Terminal", "ターミナル"])
+        case "com.microsoft.teams2", "com.microsoft.teams":
+            labels.formUnion(["Microsoft Teams", "Teams"])
+        default: break
+        }
+        names = labels.subtracting([""])
+    }
+    func matches(_ text: String) -> Bool { app.bundle == text || names.contains(text) }
 }
 struct TileAttributes {
     var title = ""
@@ -22,7 +42,8 @@ struct TileAttributes {
 }
 enum Reason: String, Codable {
     case localizedFullscreen, exactName, exactBundle, linkedWindow, fullWindowTitle, numberedGroup
-    case desktop, add, split, splitPair, conflicting, ambiguous, noMatch, noFrame, noIcon, unsafeLayout
+    case desktop, add, split, splitPair, conflicting, ambiguous, noMatch, unavailable, noFrame, noIcon,
+        unsafeLayout
 }
 struct Match {
     let reason: Reason
@@ -61,6 +82,10 @@ struct Resolver {
     let apps: [Candidate]  // Filtered to regular apps, with the agent and AX hosts excluded.
     let labels: Labels
 
+    func candidates(_ text: String) -> Set<AppIdentity> {
+        Set(apps.compactMap { $0.matches(text) ? $0.app : nil })
+    }
+
     func resolve(_ tile: TileAttributes) -> Match {
         let texts = Set([tile.title, tile.detail].filter { !$0.isEmpty })
         if tile.add || !texts.isDisjoint(with: labels.add) { return Match(.add) }
@@ -79,18 +104,19 @@ struct Resolver {
         }
         if ordinary { return Match(full ? .conflicting : .desktop) }
         if let pair = splitMatch(tile, names: names) { return pair }
-        guard names.count <= 1 else { return Match(.conflicting) }
         let linked = tile.related.first.flatMap { pid in apps.first { $0.pid == pid }?.app }
         if !tile.related.isEmpty && linked == nil { return Match(.conflicting) }
         let byID = apps.first { $0.app.bundle == tile.identifier }?.app
-        if let text = names.first {
-            let matches = Set(apps.map(\.app).filter { $0.name == text || $0.bundle == text })
-            if matches.count > 1 { return Match(.ambiguous) }
-            guard let app = matches.first else { return Match(.noMatch) }
+        if !names.isEmpty {
+            let fields = names.map(candidates)
+            if fields.contains(where: { $0.count > 1 }) { return Match(.ambiguous) }
+            guard let app = fields.first?.first, fields.allSatisfy({ $0 == [app] }) else {
+                return Match(fields.count > 1 ? .conflicting : .noMatch)
+            }
             if (linked != nil && linked != app) || (byID != nil && byID != app) {
                 return Match(.conflicting)
             }
-            return Match(full ? .localizedFullscreen : (text == app.bundle ? .exactBundle : .exactName), app)
+            return Match(full ? .localizedFullscreen : (names == [app.bundle] ? .exactBundle : .exactName), app)
         }
         // A PID is useful only for an actual, related AXFullScreen window.
         if let linked, byID == nil || linked == byID { return Match(.linkedWindow, linked) }
@@ -125,24 +151,30 @@ extension Resolver {
                 normalized.insert(text)
             }
         }
-        let appSet = Set(apps.map(\.app))
+        let owners = Dictionary(grouping: apps, by: \.app)
         // A composite or partial split label must never match a single window title.
         guard !normalized.contains(where: { !labels.splits(of: $0).isEmpty }) else { return original }
 
         var winners = Set<AppIdentity>()
         var titleMatches: [String] = []
         var qualified = Set<AppIdentity>()
-        for window in windows where !window.title.isEmpty && appSet.contains(window.owner) {
+        for window in windows where !window.title.isEmpty {
             let app = window.owner
+            guard let processes = owners[app] else { continue }
+            let names = Set(processes.flatMap(\.names))
             let title = window.title
             let formats = [" - ", " – ", " — ", " − ", " ・ ", " | ", "：", ": "]
-            var exact = Set([title, "\(app.name) (\(title))", "\(app.name)（\(title)）"])
-            for separator in formats {
-                exact.insert(app.name + separator + title)
-                exact.insert(title + separator + app.name)
+            var exact: Set<String> = [title]
+            for name in names where candidates(name) == [app] {
+                exact.insert("\(name) (\(title))")
+                exact.insert("\(name)（\(title)）")
+                for separator in formats {
+                    exact.insert(name + separator + title)
+                    exact.insert(title + separator + name)
+                }
             }
             guard !normalized.isDisjoint(with: exact),
-                normalized.isSubset(of: exact.union([app.name, app.bundle]))
+                normalized.isSubset(of: exact.union(names).union([app.bundle]))
             else { continue }
             // If another app also has the same title or name, never prefer one by order.
             winners.insert(app)
@@ -151,12 +183,12 @@ extension Resolver {
             // For a partial catalog, require a whole owner + title template, a
             // separate owner field, or an independently linked full-screen window.
             if !normalized.isDisjoint(with: exact.subtracting([title]))
-                || normalized.contains(app.name) || normalized.contains(app.bundle)
+                || !normalized.isDisjoint(with: names) || normalized.contains(app.bundle)
                 || tile.identifier == app.bundle || !tile.related.isEmpty
                 || formats.contains(where: { separator in
                     // Only after an exact title match to this owner's AXFullScreen window.
                     let parts = title.components(separatedBy: separator)
-                    return parts.count == 2 && (parts.first == app.name || parts.last == app.name)
+                    return parts.count == 2 && parts.contains { names.contains($0) && candidates($0) == [app] }
                 })
             {
                 qualified.insert(app)
@@ -166,13 +198,13 @@ extension Resolver {
         guard let winner = winners.first else { return original }
         if !complete {
             guard qualified.contains(winner),
-                !apps.contains(where: { $0.app.name == winner.name && $0.app != winner })
+                candidates(winner.name) == [winner]
             else { return original }
         }
         guard
             !apps.contains(where: {
                 $0.app != winner
-                    && (normalized.contains($0.app.name) || normalized.contains($0.app.bundle)
+                    && (!normalized.isDisjoint(with: $0.names) || normalized.contains($0.app.bundle)
                         || tile.identifier == $0.app.bundle)
             })
         else { return Match(.conflicting) }
@@ -198,37 +230,40 @@ extension Resolver {
         let groups = Dictionary(grouping: windows, by: \.owner)
         var claims = [TileKey: Set<AppIdentity>]()
         for (owner, group) in groups where (2...64).contains(group.count) {
-            guard Set(apps.filter { $0.app.name == owner.name }.map(\.app)) == [owner] else { continue }
-            let indices = 1...group.count
-            let templates: [(Int) -> String] = [
-                { "\(owner.name) \($0)" }, { "\(owner.name) (\($0))" }, { "\(owner.name)（\($0)）" },
-                { "\(owner.name) – \($0)" }, { "\(owner.name) - \($0)" }, { "\(owner.name) — \($0)" },
-            ]
-            for render in templates {
-                let expected = Set(indices.map(render))
-                var members = [String: [TileKey]]()
-                for (key, tile) in fields
-                where !tile.add && !tile.multiple && !tile.tooManyWindows && tile.related.count <= 1 {
-                    let fields = [tile.title, tile.detail].filter { !$0.isEmpty }
-                    let full = fields.compactMap { labels.capture($0, formats: labels.fullscreen) }
-                    guard let name = full.first, expected.contains(name),
-                        fields.allSatisfy({
-                            $0 == name || $0 == owner.name
-                                || labels.capture($0, formats: labels.fullscreen) == name
-                        }),
-                        !apps.contains(where: {
-                            $0.app.name == name || $0.app.bundle == name
-                                || ($0.app != owner && $0.app.bundle == tile.identifier)
-                        }),
-                        tile.related.allSatisfy({ pid in apps.contains { $0.pid == pid && $0.app == owner } }),
-                        !windows.contains(where: { $0.owner != owner && $0.title == name })
-                    else { continue }
-                    members[name, default: []].append(key)
+            let names = Set(apps.filter { $0.app == owner }.flatMap(\.names))
+            for alias in names where candidates(alias) == [owner] {
+                let indices = 1...group.count
+                let templates: [(Int) -> String] = [
+                    { "\(alias) \($0)" }, { "\(alias) (\($0))" }, { "\(alias)（\($0)）" },
+                    { "\(alias) – \($0)" }, { "\(alias) - \($0)" }, { "\(alias) — \($0)" },
+                ]
+                for render in templates {
+                    let expected = Set(indices.map(render))
+                    var members = [String: [TileKey]]()
+                    for (key, tile) in fields
+                    where !tile.add && !tile.multiple && !tile.tooManyWindows && tile.related.count <= 1 {
+                        let fields = [tile.title, tile.detail].filter { !$0.isEmpty }
+                        let full = fields.compactMap { labels.capture($0, formats: labels.fullscreen) }
+                        guard let name = full.first, expected.contains(name),
+                            fields.allSatisfy({
+                                $0 == name || names.contains($0) && candidates($0) == [owner]
+                                    || labels.capture($0, formats: labels.fullscreen) == name
+                            }),
+                            !apps.contains(where: {
+                                $0.matches(name)
+                                    || ($0.app != owner && $0.app.bundle == tile.identifier)
+                            }),
+                            tile.related.allSatisfy({ pid in apps.contains { $0.pid == pid && $0.app == owner }
+                                }),
+                            !windows.contains(where: { $0.owner != owner && $0.title == name })
+                        else { continue }
+                        members[name, default: []].append(key)
+                    }
+                    guard Set(members.keys) == expected, members.values.allSatisfy({ $0.count == 1 }) else {
+                        continue
+                    }
+                    for key in members.values.joined() { claims[key, default: []].insert(owner) }
                 }
-                guard Set(members.keys) == expected, members.values.allSatisfy({ $0.count == 1 }) else {
-                    continue
-                }
-                for key in members.values.joined() { claims[key, default: []].insert(owner) }
             }
         }
         return claims.compactMapValues { $0.count == 1 ? Match(.numberedGroup, $0.first) : nil }

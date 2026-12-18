@@ -16,6 +16,7 @@ struct Sample {
     var display: UInt32 = 0
     var host = 0
     var viaPoint = false
+    var partialRead = false
     var listFrame: CGRect?
     var roleCounts: [String: Int] = [:]
     var matched: [Tile] { tiles.filter { !$0.match.apps.isEmpty && $0.rect != nil } }
@@ -80,7 +81,7 @@ extension Labels {
 // Each instance lives on the single AX queue for one pass. Never descend into ordinary windows.
 final class AXProbe {
     static let providers = ["com.apple.dock", "com.apple.WindowManager"]
-    private let deadline: TimeInterval
+    private var deadline: TimeInterval
     private let diagnostics: Bool
     private var failed = false
     private var stats: [String: Int] = [:]
@@ -96,12 +97,18 @@ final class AXProbe {
         deadline =
             ProcessInfo.processInfo.systemUptime + Self.budget(diagnostics: diagnostics, displays: displays)
     }
+    static func stripDeadline(now: TimeInterval, end: TimeInterval, remaining: Int) -> TimeInterval {
+        now + max(0, end - now) / Double(max(1, remaining))
+    }
+    private var timeout: Float {
+        Float(max(0.001, min(0.018, deadline - ProcessInfo.processInfo.systemUptime)))
+    }
     private func read(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
         guard !expired else { return nil }
-        AXUIElementSetMessagingTimeout(element, 0.035)
+        AXUIElementSetMessagingTimeout(element, timeout)
         var value: CFTypeRef?
         let error = AXUIElementCopyAttributeValue(element, key as CFString, &value)
-        if error == .cannotComplete { failed = true }
+        if error == .cannotComplete || error == .invalidUIElement { failed = true }
         return error == .success ? value : nil
     }
     private func string(_ el: AXUIElement, _ key: String) -> String {
@@ -113,15 +120,23 @@ final class AXProbe {
     }
     private func children(_ element: AXUIElement) -> [AXUIElement] {
         guard !expired else { return [] }
-        AXUIElementSetMessagingTimeout(element, 0.035)
-        var array: CFArray?
-        let status = AXUIElementCopyAttributeValues(element, kAXChildrenAttribute as CFString, 0, 96, &array)
-        if status == .cannotComplete { failed = true }
-        return array as? [AXUIElement] ?? []
+        for _ in 0..<2 where !expired {
+            var array: CFArray?
+            AXUIElementSetMessagingTimeout(element, timeout)
+            let status = AXUIElementCopyAttributeValues(
+                element, kAXChildrenAttribute as CFString, 0, 96, &array)
+            if status != .cannotComplete { return array as? [AXUIElement] ?? [] }
+            note("childrenRetry")
+        }
+        failed = true
+        return []
     }
     private func frame(_ element: AXUIElement) -> CGRect? {
+        frame { read(element, $0) }
+    }
+    private func frame(_ lookup: (String) -> CFTypeRef?) -> CGRect? {
         func unpack<T>(_ key: String, type: AXValueType, into output: inout T) -> Bool {
-            guard let raw = read(element, key), CFGetTypeID(raw) == AXValueGetTypeID() else { return false }
+            guard let raw = lookup(key), CFGetTypeID(raw) == AXValueGetTypeID() else { return false }
             let value = raw as! AXValue
             return AXValueGetType(value) == type
                 && withUnsafeMutablePointer(to: &output) {
@@ -148,18 +163,18 @@ final class AXProbe {
     private func note(_ role: String) {
         if diagnostics { stats[role, default: 0] += 1 }
     }
-    private func attributes(_ element: AXUIElement, id: String) -> TileAttributes {
+    private func attributes(_ snapshot: TileSnapshot, id: String) -> TileAttributes {
         var value = TileAttributes(
-            title: string(element, kAXTitleAttribute),
-            detail: string(element, kAXDescriptionAttribute), identifier: id,
+            title: snapshot.string(kAXTitleAttribute),
+            detail: snapshot.string(kAXDescriptionAttribute), identifier: id,
             add: id == "mc.spaces.add")
         if !value.title.isEmpty { note("hasTitle") }
         if !value.detail.isEmpty { note("hasDescription") }
         if !id.isEmpty { note("hasIdentifier") }
-        let split = string(element, kAXSubroleAttribute) == "AXSplitGroup"
+        let split = snapshot.string(kAXSubroleAttribute) == "AXSplitGroup"
         var related: [AXUIElement] = []
         for key in [kAXWindowAttribute, "AXLinkedUIElements", "AXServesAsTitleForUIElements"] {
-            let raw = read(element, key)
+            let raw = snapshot.values[key]
             if let window = asElement(raw) { related.append(window) }
             if let elements = raw as? [AXUIElement] { related.append(contentsOf: elements) }
         }
@@ -203,6 +218,7 @@ final class AXProbe {
         func sameButton(_ fraction: CGFloat) -> Bool {
             guard !expired else { return false }
             var hit: AXUIElement?
+            AXUIElementSetMessagingTimeout(root, timeout)
             let x = rect.minX + rect.width * fraction
             let y = rect.minY + rect.height * fraction
             guard AXUIElementCopyElementAtPosition(root, Float(x), Float(y), &hit) == .success else {
@@ -220,28 +236,70 @@ final class AXProbe {
         return centered
     }
 
-    private struct Reading {
+    struct Reading {
         var sample: Sample
         var unresolved = [Int: TileAttributes]()
     }
 
+    private func snapshot(_ node: AXUIElement) -> TileSnapshot? {
+        if let batch = TileSnapshot.capture(node, timeout: timeout) { return batch }
+        guard !expired else { return nil }
+        note("tileRetry")
+        // Older providers may only implement single-attribute queries.
+        var values: [AnyObject] = []
+        for key in TileSnapshot.keys {
+            guard !expired, !failed else { return nil }
+            values.append(read(node, key) ?? NSNull())
+        }
+        return failed ? nil : TileSnapshot(batch: values)
+    }
+
     private func inspect(
-        _ list: AXUIElement, root: AXUIElement, screen: Screen, bounds: CGRect?, resolver: Resolver
+        _ list: AXUIElement, root: AXUIElement, screen: Screen, bounds: CGRect?, resolver: Resolver,
+        remaining: Int = 1
+    ) -> Reading {
+        let end = deadline
+        deadline = Self.stripDeadline(
+            now: ProcessInfo.processInfo.systemUptime, end: end, remaining: remaining)
+        defer { deadline = end }
+        return inspectRow(
+            children(list), screen: screen, bounds: bounds, resolver: resolver,
+            capture: snapshot, center: { usesCenter($0, in: root, rect: $1) })
+    }
+
+    func inspectRow(
+        _ nodes: [AXUIElement], screen: Screen, bounds: CGRect?, resolver: Resolver,
+        capture: (AXUIElement) -> TileSnapshot?, center: (AXUIElement, CGRect) -> Bool
     ) -> Reading {
         var rows: [Tile] = []
         var unresolved: [Int: TileAttributes] = [:]
-        var queue = children(list).map { ($0, 0) }
+        var queue = nodes.map { ($0, 0) }
         var anchor: (AXUIElement, CGRect)?
         var index = 0
+        var interrupted = failed
         while index < queue.count && index < 128 && !expired {
             let (node, depth) = queue[index]
             index += 1
-            let role = string(node, kAXRoleAttribute)
+            failed = false
+            guard let snapshot = capture(node) else {
+                note("tileUnavailable")
+                interrupted = true
+                rows.append(Tile(id: index, rect: nil, match: Match(.noFrame)))
+                continue
+            }
+            let role = snapshot.string(kAXRoleAttribute)
             note("rowDepth\(depth)")
             if role == kAXButtonRole || role == kAXRadioButtonRole || role == "AXSplitGroup" {
                 note(role)
-                let id = string(node, kAXIdentifierAttribute)
-                var attr = attributes(node, id: id)
+                let id = snapshot.string(kAXIdentifierAttribute)
+                let bounds = frame { snapshot.values[$0] }
+                var attr = attributes(snapshot, id: id)
+                if failed || expired {
+                    note("tileUnavailable")
+                    interrupted = true
+                    rows.append(Tile(id: index, rect: bounds, match: Match(.unavailable)))
+                    continue
+                }
                 if role == "AXSplitGroup" { attr.multiple = true }
                 var match = resolver.resolve(attr)
                 if match.app != nil, attr.related.count == 1, !attr.multiple {
@@ -262,7 +320,6 @@ final class AXProbe {
                 {
                     unresolved[index] = attr
                 }
-                let bounds = frame(node)
                 if anchor == nil, let bounds, bounds.height >= 40, match.reason != .add {
                     anchor = (node, bounds)
                 }
@@ -270,27 +327,44 @@ final class AXProbe {
             } else if depth < 3 && [kAXGroupRole, kAXRowRole].contains(role) {
                 note("AXGroup")
                 queue += children(node).map { ($0, depth + 1) }
+                if failed { interrupted = true }
             } else {
                 note("other")
             }
         }
-        if let (node, rect) = anchor, usesCenter(node, in: root, rect: rect) {
+        if index < queue.count {
+            interrupted = true
+            note("stripIncomplete")
+        }
+        if let (node, rect) = anchor, center(node, rect) {
             for index in rows.indices {
                 if let r = rows[index].rect {
                     rows[index].rect = r.offsetBy(dx: -r.width / 2, dy: -r.height / 2)
                 }
             }
         }
-        let row = Sample.classify(rows, screen: screen, display: screen.id, frame: bounds)
-        if failed || expired { return Reading(sample: Sample(finding: .timeout, display: screen.id)) }
+        var row = Sample.classify(rows, screen: screen, display: screen.id, frame: bounds)
+        // Keep only evidence from this pass. A timeout must not erase healthy siblings.
+        failed = interrupted || failed || expired
+        if failed && row.finding != .expanded {
+            return Reading(sample: Sample(finding: .timeout, display: screen.id))
+        }
+        row.partialRead = failed
         return Reading(sample: row, unresolved: row.finding == .expanded ? unresolved : [:])
     }
 
-    // Alternative during explicit diagnosis only. The hit must lead back to a Spaces list.
-    private func byPosition(_ root: AXUIElement, screen: Screen, resolver: () -> Resolver) -> Reading? {
+    // A missing row may be reached through a hit on the same AX host. Neither
+    // the hit alone nor a list belonging to another display authorizes drawing.
+    private func byPosition(
+        _ root: AXUIElement, screen: Screen, screens: [Screen], resolver: () -> Resolver, remaining: Int
+    ) -> Reading? {
+        let end = deadline
+        deadline = Self.stripDeadline(now: ProcessInfo.processInfo.systemUptime, end: end, remaining: remaining)
+        defer { deadline = end }
         let bounds = screen.axFrame
         for fraction in [0.04, 0.09, 0.15] where !expired {
             var hit: AXUIElement?
+            AXUIElementSetMessagingTimeout(root, timeout)
             guard
                 AXUIElementCopyElementAtPosition(
                     root, Float(bounds.midX),
@@ -300,7 +374,19 @@ final class AXProbe {
                 guard let current = hit else { break }
                 if string(current, kAXIdentifierAttribute) == "mc.spaces.list" {
                     let list = frame(current)
-                    if let list, !screen.inStrip(list) { return nil }
+                    var parent = asElement(read(current, kAXParentAttribute))
+                    var display: UInt32?
+                    for _ in 0..<5 {
+                        guard let ancestor = parent, ancestor != root else { break }
+                        if string(ancestor, kAXIdentifierAttribute) == "mc.display" {
+                            display = (read(ancestor, "AXDisplayID") as? NSNumber)?.uint32Value
+                            break
+                        }
+                        parent = asElement(read(ancestor, kAXParentAttribute))
+                    }
+                    guard !failed, Screen.owner(of: list, display: display, among: screens) == screen,
+                        list.map(screen.inStrip) ?? true
+                    else { return nil }
                     var reading = inspect(
                         current, root: root, screen: screen, bounds: list, resolver: resolver())
                     reading.sample.viaPoint = true
@@ -325,7 +411,9 @@ final class AXProbe {
                     let name = app.localizedName, let id = app.bundleIdentifier,
                     !name.isEmpty, !id.isEmpty, !Self.providers.contains(id)
                 else { return nil }
-                return Candidate(pid: app.processIdentifier, app: AppIdentity(bundle: id, name: name))
+                return Candidate(
+                    pid: app.processIdentifier, app: AppIdentity(bundle: id, name: name),
+                    bundleURL: app.bundleURL)
             }
             let result = Resolver(apps: apps, labels: labels)
             catalog = result
@@ -359,7 +447,8 @@ final class AXProbe {
                     guard best[screen.id]?.sample.finding != .expanded else { continue }
                     failed = false
                     var found = inspect(
-                        element, root: root, screen: screen, bounds: bounds, resolver: resolver())
+                        element, root: root, screen: screen, bounds: bounds, resolver: resolver(),
+                        remaining: screens.count - best.count)
                     found.sample.host = index + 1
                     best[screen.id] = found
                     if best.count == screens.count && best.values.allSatisfy({ $0.sample.finding == .expanded })
@@ -382,10 +471,19 @@ final class AXProbe {
                 queue += children(element).map { ($0, depth + 1, display, inSpaces || key == "mc.spaces") }
             }
             if failed { fallback = .timeout }
-            if diagnostics {
-                for screen in screens where best[screen.id] == nil && !expired {
+            // Do not poll by position on ordinary desktops. A verified expanded
+            // row on this host permits a bounded retry for missing siblings.
+            let activeHost = best.values.contains {
+                $0.sample.host == index + 1 && $0.sample.finding == .expanded
+            }
+            if diagnostics || activeHost {
+                let missing = screens.filter { best[$0.id] == nil || best[$0.id]?.sample.finding == .timeout }
+                for (offset, screen) in missing.enumerated() where !expired {
                     failed = false
-                    if var hit = byPosition(root, screen: screen, resolver: resolver) {
+                    if var hit = byPosition(
+                        root, screen: screen, screens: screens,
+                        resolver: resolver, remaining: missing.count - offset)
+                    {
                         hit.sample.host = index + 1
                         best[screen.id] = hit
                     }

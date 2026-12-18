@@ -91,6 +91,8 @@ final class Agent: NSObject, NSApplicationDelegate {
     let toggle = NSMenuItem()
     let guide = NSMenuItem()
     let result = NSMenuItem()
+    let displayResults = NSMenuItem()
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     let recheck = NSMenuItem()
     let primary = NSMenuItem()
     let single = NSMenuItem()
@@ -101,7 +103,7 @@ final class Agent: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         menu.autoenablesItems = false
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = "SB"
+        item.button?.title = "SpaceBadges"
         item.button?.toolTip = "SpaceBadges"
         item.menu = menu
         func add(_ item: NSMenuItem, _ title: String, _ action: Selector? = nil) {
@@ -125,6 +127,8 @@ final class Agent: NSObject, NSApplicationDelegate {
         add(performance, "全件と性能を診断（30秒）", #selector(startPerformance))
         add(stop, "診断を終了", #selector(end))
         add(result, "診断未実施")
+        add(displayResults, "画面ごとの診断結果")
+        displayResults.isHidden = true
         menu.addItem(.separator())
         add(quit, "SpaceBadgesを終了", #selector(exitApp))
         quit.keyEquivalent = "q"
@@ -171,13 +175,21 @@ final class Agent: NSObject, NSApplicationDelegate {
     func updateMenu() {
         if replay { item.isVisible = false }
         let unknown = engine.latest?.unknown ?? 0
-        stateLine.title = "SpaceBadges ・ \(engine.phase.rawValue)　表示 \(presented)　未判定 \(unknown)"
+        stateLine.title =
+            "SpaceBadges \(version) ・ \(NSScreen.screens.count)画面 ・ \(engine.phase.rawValue)　表示 \(presented)　未判定 \(unknown)"
         toggle.title = engine.enabled ? "一時停止" : "有効にする"
         permissionLine.title = "アクセシビリティ ・ " + (engine.trusted ? "許可済み" : "未許可")
         guide.isEnabled = !engine.trusted && !guided
         guide.toolTip = Bundle.main.bundlePath
-        item.button?.title =
-            !engine.enabled ? "SB Ⅱ" : (!engine.trusted ? "SB !" : (diagnostic == nil ? "SB" : "SB ●"))
+        let status: String
+        if !engine.enabled {
+            status = " 一時停止"
+        } else if !engine.trusted {
+            status = " 許可待ち"
+        } else {
+            status = diagnostic == nil ? "" : " 診断中"
+        }
+        item.button?.title = "SpaceBadges" + status
         let ready = engine.ready && diagnostic == nil
         primary.isEnabled = ready
         single.isEnabled = ready
@@ -186,6 +198,19 @@ final class Agent: NSObject, NSApplicationDelegate {
         result.title =
             diagnostic.map { "\($0.mode.title) ・ 観測 \($0.events.count) 回" }
             ?? (summary.isEmpty ? "診断未実施" : summary)
+    }
+
+    func showDisplayResults(_ lines: [String]) {
+        displayResults.isHidden = lines.isEmpty
+        displayResults.isEnabled = !lines.isEmpty
+        let details = NSMenu()
+        details.autoenablesItems = false
+        for text in lines {
+            let line = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+            line.isEnabled = false
+            details.addItem(line)
+        }
+        displayResults.submenu = lines.isEmpty ? nil : details
     }
 
     @objc func offer() {
@@ -202,7 +227,7 @@ final class Agent: NSObject, NSApplicationDelegate {
 
             \(Bundle.main.bundlePath)
 
-            その後、SB の「許可を再確認」を選びます。ターミナルへの許可は不要です。
+            その後、画面右上の「SpaceBadges」→「許可を再確認」を選びます。ターミナルへの許可は不要です。
             """
         alert.addButton(withTitle: "許可の案内を表示")
         alert.addButton(withTitle: "キャンセル")
@@ -260,17 +285,27 @@ final class Agent: NSObject, NSApplicationDelegate {
     // Dispatch the real menu selectors inside a fresh instance. No OS permission prompt or AX access.
     func exerciseControls() {
         func execute(_ command: NSMenuItem) { menu.performActionForItem(at: menu.index(of: command)) }
-        let initiallyDenied = engine.phase == .denied && renderer.visible == 0 && guide.isEnabled
+        let initiallyDenied =
+            engine.phase == .denied && renderer.visible == 0 && guide.isEnabled
+            && item.button?.title == "SpaceBadges 許可待ち"
         execute(guide)
         offer()
         let once = testGuides == 1 && !guide.isEnabled
         execute(toggle)
-        let paused = engine.phase == .disabled && renderer.visible == 0
+        let paused =
+            engine.phase == .disabled && renderer.visible == 0
+            && item.button?.title == "SpaceBadges 一時停止"
         execute(toggle)
         let deniedAgain = engine.phase == .denied
         testTrusted = true
         execute(recheck)
-        let restored = engine.ready && engine.phase == .idle && primary.isEnabled
+        let restored =
+            engine.ready && engine.phase == .idle && primary.isEnabled
+            && item.button?.title == "SpaceBadges"
+        diagnostic = Diagnostic(mode: .all, start: Self.now)
+        updateMenu()
+        let diagnosing = item.button?.title == "SpaceBadges 診断中"
+        diagnostic = nil
         testTrusted = false
         execute(recheck)
         let lost = engine.phase == .denied && renderer.visible == 0
@@ -291,8 +326,19 @@ final class Agent: NSObject, NSApplicationDelegate {
         let changed = appearance == Appearance(content: .name, size: .large, background: .light, titles: true)
         choose("初期値に戻す")
         let settingsOK = changed && appearance == Appearance()
-        print("settings=\(settingsOK)")
-        testOK = settingsOK && initiallyDenied && once && paused && deniedAgain && restored && lost && passive
+        showDisplayResults(["同時に展開を検出　最大 3画面", "画面1", "画面2", "画面3"])
+        let hasDetails =
+            displayResults.isEnabled && !displayResults.isHidden
+            && displayResults.submenu?.numberOfItems == 4
+            && stateLine.title.contains("\(NSScreen.screens.count)画面")
+        showDisplayResults([])
+        let detailsOK = hasDetails && displayResults.isHidden && displayResults.submenu == nil
+        print(
+            "settings=\(settingsOK) displayMenu=\(detailsOK) statusLabels=\(initiallyDenied && paused && restored && diagnosing)"
+        )
+        testOK =
+            settingsOK && detailsOK && initiallyDenied && once && paused && deniedAgain && restored
+            && lost && passive
         print(
             "simulatedPermission=true guides=\(testGuides) pause=\(paused) resume=\(deniedAgain) restored=\(restored) loss=\(lost) passive=\(passive)"
         )

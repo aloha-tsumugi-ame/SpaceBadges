@@ -78,4 +78,4 @@ for type in ["readOnly", "single", "all"] {
         if count > 0 { print("  \(key)　\(count)標本") }
     }
 }
-if !found { print("実機の診断ファイルはありません。SB の「診断開始（30秒）」を使用してください。") }
+if !found { print("実機の診断ファイルはありません。SpaceBadges の「診断開始（30秒）」を使用してください。") }
