@@ -10,7 +10,7 @@ SpaceBadges adds app icons and names to the expanded Spaces bar in Mission Contr
 
 ## Quick start
 
-[**Download the macOS universal ZIP (v0.4.1)**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.1/SpaceBadges-v0.4.1-macOS-universal.zip) · [Release notes](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.4.1) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.1/SpaceBadges-v0.4.1-macOS-universal.zip.sha256)
+[**Download the macOS universal ZIP (v0.4.3)**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.3/SpaceBadges-v0.4.3-macOS-universal.zip) · [Release notes](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.4.3) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.3/SpaceBadges-v0.4.3-macOS-universal.zip.sha256)
 
 Click **SpaceBadges** near the clock to open its menu. If it is hidden, reopen the running app in Finder to show its menu at the pointer. Older versions through v0.4.0 use **SB**.
 
@@ -37,6 +37,8 @@ bash scripts/run.sh
 3. Run `bash scripts/run.sh --check`. Look for `gui=true` and `trusted=true`. On a normal desktop, `probe=idle` is expected.
 4. Put an app in full screen, open Mission Control with Control + ↑ and expand the top strip. Click a Space or press Esc to dismiss. Select **一時停止** to pause, **有効にする** to resume, or **SpaceBadgesを終了** to quit.
 
+From v0.4.3, if the switch is on but the app still reports denied access, choose **SpaceBadges → オンでも未許可のとき… → Finderで表示**. This selects the running copy in Finder. Re-add that copy in Accessibility if needed. The app stores one local fingerprint of the last allowed signing requirement to help explain changes. Only macOS can authorize access.
+
 Keep the locally signed app in `dist/`. On subsequent launches, run `bash scripts/run.sh`. Stop it with `bash scripts/run.sh --stop`. If permission stops working after a rebuild, remove the old SpaceBadges entry in Accessibility and add the current app again. To uninstall, quit the app, remove that permission and delete the cloned folder.
 
 ## Displays, appearance and privacy
@@ -45,5 +47,5 @@ Keep the locally signed app in `dist/`. On subsequent launches, run `bash script
 - The first line in **SpaceBadges** shows the version and connected display count. For intermittent issues, select **全件と性能を診断（30秒）**, expand the Spaces bars and then check **画面ごとの診断結果** after 30 seconds. It shows the peak number of simultaneously expanded displays, draw requests and interrupted reads. Screen numbers are temporary. The three-display failure tests use synthetic data.
 - In **SpaceBadges → バッジの設定**, choose **表示形式** (icon and name, icon only or name only), **サイズ** (size), or **背景の濃さ** (background opacity). **初期値に戻す** resets these preferences. Changes are saved locally.
 - **同じアプリのときだけウインドウ名を表示** adds a short title to distinguish repeated full-screen apps when the individual window can be identified. It is off by default. When enabled, titles may be visible to anyone viewing your screen. They are omitted for icon-only mode, small thumbnails and Split View.
-- Multiple windows of the same app can go unidentified when Accessibility provides incomplete information. A regular desktop with side-by-side windows has no badge.
+- In v0.4.3, if a single display has several full-screen windows of one app, SpaceBadges can match their distinct titles and positions as a group. This helps with Terminal when other apps time out. Ambiguous matches stay hidden. Three-display coverage is synthetic. A regular desktop with side-by-side windows has no badge.
 - SpaceBadges works offline. It may compare full-screen window titles in memory and does not save them or record the screen. Optional 30-second diagnostics store counts, relative timings, geometry, anonymous IDs and match reasons locally under `.local/`. To report a problem, share reproduction steps, OS version, display count, language and expected vs. actual counts. Please omit private screenshots and raw diagnostics.

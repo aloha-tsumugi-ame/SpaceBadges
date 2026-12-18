@@ -56,6 +56,8 @@ struct Diagnostic {
             guard !ids.isEmpty else { return [] }
             let simultaneous = samples.map { $0.displays.filter { $0.finding == .expanded }.count }.max() ?? 0
             var lines = ["同時に展開を検出　最大 \(simultaneous)画面"]
+            let incomplete = samples.filter { ($0.roles["incompleteWindowLookup"] ?? 0) > 0 }.count
+            if incomplete > 0 { lines.append("ウインドウ一覧の取得が一部未完了　\(incomplete)回") }
             for id in ids {
                 let records = observations.filter { $0.screen == id }
                 let open = records.filter { $0.finding == .expanded }
@@ -64,6 +66,11 @@ struct Diagnostic {
                 let unknown = open.map(\.unknown).max() ?? 0
                 let suppressed = open.map { $0.matched - $0.displayed }.max() ?? 0
                 lines.append("画面\(id)　展開 \(open.count)回　表示指示 最大\(shown)枚　取得中断 \(timeouts)回")
+                let grouped =
+                    samples.map { sample in
+                        sample.rows.filter { $0.screen == id && $0.reason == .displayTitleGroup }.count
+                    }.max() ?? 0
+                if grouped > 0 { lines.append("　同じ画面のウインドウ名で照合　最大\(grouped)枚") }
                 if unknown > 0 || suppressed > 0 {
                     lines.append("　未判定 最大\(unknown)枚　配置・アイコン取得不可 最大\(suppressed)枚")
                 }

@@ -3,7 +3,7 @@ import ApplicationServices
 
 @main
 @MainActor
-final class Agent: NSObject, NSApplicationDelegate {
+final class Agent: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static let root =
         Bundle.main.bundleURL.pathExtension == "app"
         ? Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
@@ -19,6 +19,10 @@ final class Agent: NSObject, NSApplicationDelegate {
             let online = checkSession()
             let trusted = AXIsProcessTrusted()
             print("gui=\(online) screens=\(NSScreen.screens.count) trusted=\(trusted)")
+            if !trusted {
+                print("許可の確認には Finder から起動した本体、または bash scripts/run.sh --check を使ってください。")
+                print("設定でオンの場合は SpaceBadges → オンでも未許可のとき を開いてください。")
+            }
             let screens = Screen.connected()
             if online, !screens.isEmpty {
                 let sample = AXProbe(diagnostics: true, displays: screens.count).survey(
@@ -60,6 +64,9 @@ final class Agent: NSObject, NSApplicationDelegate {
     private var testTrusted = false
     private var testGuides = 0
     private var testOK = false
+    private var testRecovery = 0
+    lazy var accessHistory = AccessHistory(
+        current: AccessHistory.fingerprint(), previous: UserDefaults.standard.data(forKey: AccessHistory.key))
     private let guideKey = "SpaceBadgesDidOfferPermission"
     var trusted: Bool { replay || (testing ? testTrusted : AXIsProcessTrusted()) }
     var guided: Bool { testing ? testGuides > 0 : UserDefaults.standard.bool(forKey: guideKey) }
@@ -90,6 +97,7 @@ final class Agent: NSObject, NSApplicationDelegate {
     let permissionLine = NSMenuItem()
     let toggle = NSMenuItem()
     let guide = NSMenuItem()
+    let recovery = NSMenuItem()
     let result = NSMenuItem()
     let displayResults = NSMenuItem()
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -102,6 +110,7 @@ final class Agent: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         menu.autoenablesItems = false
+        menu.delegate = self
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.title = "SpaceBadges"
         item.button?.toolTip = "SpaceBadges"
@@ -121,6 +130,7 @@ final class Agent: NSObject, NSApplicationDelegate {
         add(permissionLine, "アクセシビリティ")
         add(guide, "許可を案内（初回のみ）…", #selector(offer))
         add(recheck, "許可を再確認", #selector(check))
+        add(recovery, "オンでも未許可のとき…", #selector(explainRecovery))
         menu.addItem(.separator())
         add(primary, "診断開始（30秒）", #selector(startRead))
         add(single, "仮バッジ1枚（30秒）", #selector(startSingle))
@@ -172,6 +182,14 @@ final class Agent: NSObject, NSApplicationDelegate {
         return false
     }
 
+    func menuWillOpen(_ menu: NSMenu) {
+        guard menu === self.menu, !finished else { return }
+        // The system switch may have changed since the last idle poll.
+        let generation = engine.generation
+        refresh(force: false)
+        if generation != engine.generation { schedule(0.01) }
+    }
+
     func updateMenu() {
         if replay { item.isVisible = false }
         let unknown = engine.latest?.unknown ?? 0
@@ -179,6 +197,11 @@ final class Agent: NSObject, NSApplicationDelegate {
             "SpaceBadges \(version) ・ \(NSScreen.screens.count)画面 ・ \(engine.phase.rawValue)　表示 \(presented)　未判定 \(unknown)"
         toggle.title = engine.enabled ? "一時停止" : "有効にする"
         permissionLine.title = "アクセシビリティ ・ " + (engine.trusted ? "許可済み" : "未許可")
+        recovery.isHidden = engine.trusted
+        recovery.isEnabled = !engine.trusted
+        if !engine.trusted && accessHistory.changed {
+            permissionLine.title = "アクセシビリティ ・ 未許可（以前の許可時と署名が異なります）"
+        }
         guide.isEnabled = !engine.trusted && !guided
         guide.toolTip = Bundle.main.bundlePath
         let status: String
@@ -211,6 +234,40 @@ final class Agent: NSObject, NSApplicationDelegate {
             details.addItem(line)
         }
         displayResults.submenu = lines.isEmpty ? nil : details
+    }
+
+    @objc func explainRecovery() {
+        check()
+        guard !engine.trusted else { return }
+        if testing {
+            testRecovery += 1
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "オンでも許可待ちが続く場合"
+        let reason =
+            accessHistory.changed
+            ? "前回許可を確認したときと、アプリの署名条件が異なります。"
+            : "更新後は、同じ場所にあるアプリでも古い版の許可が残ることがあります。"
+        alert.informativeText = """
+            \(reason)
+
+            今起動している SpaceBadges \(version)
+            \(Bundle.main.bundlePath)
+
+            1. 「Finderで表示」でこのアプリを選択し、⌥⌘C でパスをコピーします。
+            2. システム設定 → プライバシーとセキュリティ → アクセシビリティで、古い SpaceBadges の登録だけを「−」で外します。
+            3. 「＋」→ ⌘⇧G でパスを貼り付け、このアプリを追加してオンにします。
+            4. SpaceBadges →「許可を再確認」を選びます。
+
+            ターミナルへの許可は不要です。設定を変更できない場合は管理者にご相談ください。
+            """
+        alert.addButton(withTitle: "Finderで表示")
+        alert.addButton(withTitle: "閉じる")
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+        }
+        check()
     }
 
     @objc func offer() {
@@ -290,6 +347,9 @@ final class Agent: NSObject, NSApplicationDelegate {
             && item.button?.title == "SpaceBadges 許可待ち"
         execute(guide)
         offer()
+        execute(recovery)
+        execute(recovery)
+        let repeatable = testRecovery == 2 && !performance.isEnabled && !recovery.isHidden
         let once = testGuides == 1 && !guide.isEnabled
         execute(toggle)
         let paused =
@@ -298,6 +358,8 @@ final class Agent: NSObject, NSApplicationDelegate {
         execute(toggle)
         let deniedAgain = engine.phase == .denied
         testTrusted = true
+        menuWillOpen(menu)
+        let immediatelyReady = performance.isEnabled && recovery.isHidden && !recovery.isEnabled
         execute(recheck)
         let restored =
             engine.ready && engine.phase == .idle && primary.isEnabled
@@ -308,7 +370,11 @@ final class Agent: NSObject, NSApplicationDelegate {
         diagnostic = nil
         testTrusted = false
         execute(recheck)
-        let lost = engine.phase == .denied && renderer.visible == 0
+        let lost =
+            engine.phase == .denied && renderer.visible == 0 && !performance.isEnabled
+            && recovery.isEnabled && !recovery.isHidden
+        let recoveryOK = repeatable && immediatelyReady && accessHistory.current != nil
+        print("recovery=\(recoveryOK)")
         let panel = Overlay()
         let passive =
             !panel.canBecomeKey && !panel.canBecomeMain && panel.ignoresMouseEvents && !panel.isVisible
@@ -337,7 +403,8 @@ final class Agent: NSObject, NSApplicationDelegate {
             "settings=\(settingsOK) displayMenu=\(detailsOK) statusLabels=\(initiallyDenied && paused && restored && diagnosing)"
         )
         testOK =
-            settingsOK && detailsOK && initiallyDenied && once && paused && deniedAgain && restored
+            recoveryOK && settingsOK && detailsOK && initiallyDenied && once && paused && deniedAgain
+            && restored
             && lost && passive
         print(
             "simulatedPermission=true guides=\(testGuides) pause=\(paused) resume=\(deniedAgain) restored=\(restored) loss=\(lost) passive=\(passive)"

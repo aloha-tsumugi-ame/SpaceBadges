@@ -18,6 +18,11 @@ extension Agent {
         engine.configure(
             enabled: engine.enabled, trusted: trusted, awake: sessionActive && !asleep, reset: force)
         if before != engine.generation {
+            if !testing && !replay {
+                accessHistory.observe(trusted: engine.trusted) {
+                    UserDefaults.standard.set($0, forKey: AccessHistory.key)
+                }
+            }
             if !engine.ready && diagnostic != nil { finishDiagnostic() }
             invalidate()
             updateMenu()

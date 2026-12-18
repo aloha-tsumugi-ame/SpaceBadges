@@ -41,7 +41,8 @@ struct TileAttributes {
     var linkedTitle: String?
 }
 enum Reason: String, Codable {
-    case localizedFullscreen, exactName, exactBundle, linkedWindow, fullWindowTitle, numberedGroup
+    case localizedFullscreen, exactName, exactBundle, linkedWindow, fullWindowTitle, numberedGroup,
+        displayTitleGroup
     case desktop, add, split, splitPair, conflicting, ambiguous, noMatch, unavailable, noFrame, noIcon,
         unsafeLayout
 }
@@ -129,6 +130,8 @@ struct Resolver {
 struct FullScreenWindow: Hashable {
     let owner: AppIdentity
     let title: String
+    // Present only after checking every full-screen window of this owner.
+    var display: UInt32? = nil
 }
 
 extension Resolver {
@@ -254,7 +257,7 @@ extension Resolver {
                                     || ($0.app != owner && $0.app.bundle == tile.identifier)
                             }),
                             tile.related.allSatisfy({ pid in apps.contains { $0.pid == pid && $0.app == owner }
-                                }),
+                            }),
                             !windows.contains(where: { $0.owner != owner && $0.title == name })
                         else { continue }
                         members[name, default: []].append(key)

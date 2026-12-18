@@ -4,7 +4,7 @@
 
 上部の「操作スペース」バーを展開すると、フルスクリーンのサムネイルにアイコンと名前が並びます。1枚ずつポインタを合わせる必要はありません。
 
-[**macOS 用 ZIP をダウンロード（v0.4.1）**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.1/SpaceBadges-v0.4.1-macOS-universal.zip) · [リリース情報](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.4.1) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.1/SpaceBadges-v0.4.1-macOS-universal.zip.sha256)
+[**macOS 用 ZIP をダウンロード（v0.4.3）**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.3/SpaceBadges-v0.4.3-macOS-universal.zip) · [リリース情報](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.4.3) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.3/SpaceBadges-v0.4.3-macOS-universal.zip.sha256)
 
 A macOS menu bar app that labels full-screen Spaces and Split View pairs across displays in Mission Control. [English quick start](docs/English.md)
 
@@ -14,7 +14,7 @@ A macOS menu bar app that labels full-screen Spaces and Split View pairs across 
 
 ## ZIP で使う
 
-起動すると、画面右上の時計の近くに **SpaceBadges** と表示されます。ここをクリックするとメニューが開きます。 見つからない場合は、Finder で起動中の `SpaceBadges.app` をもう一度開くと、ポインタの位置にメニューが出ます。
+起動すると、画面右上の時計の近くに **SpaceBadges** と表示されます。ここをクリックするとメニューが開きます。見つからない場合は、Finder で起動中の `SpaceBadges.app` をもう一度開くと、ポインタの位置にメニューが出ます。
 
 1. 上の ZIP を展開し、**SpaceBadges** フォルダを今後も使う場所に移します。
 2. フォルダ内の **SpaceBadges.app** を開きます。Xcode やターミナルは不要です。
@@ -76,7 +76,9 @@ bash scripts/run.sh --check
 <details>
 <summary>オンにしたのに trusted=false のままの場合</summary>
 
-ローカルのアドホック署名はビルドのたびに変わることがあります。特に更新後は、以前のビルドに対する許可が残っている可能性があります。
+設定でオンに見えても、更新前のアプリに対する登録が残っていることがあります。同じパス、同じアプリ名でも、アドホック署名の条件はビルドによって変わります。まず「許可を再確認」を選び、許可済みならそのまま使えます。
+
+v0.4.3 以降では **SpaceBadges → オンでも未許可のとき… → Finderで表示** で、実際に起動しているアプリを選択できます。この案内は何度でも開けます。
 
 1. ZIP 版は Finder でアプリを選び、⌥⌘C でパスをコピーします。ソース版は次のコマンドでパスを表示してコピーします。
 
@@ -112,7 +114,7 @@ bash scripts/run.sh --check
 
 - [Accessibility API](https://developer.apple.com/documentation/applicationservices/axuielement_h) で上部の列とタイルの矩形を確認し、実行中のアプリ名や関連する全画面ウインドウと照合します。実アプリのアイコンをマウス操作が通過するパネルに描きます。
 - 名前で判定できない場合、全画面ウインドウのタイトル全体をメモリ内で照合することがあります。ウインドウ名は初期状態では表示せず、設定や診断ファイルにも記録しません。
-- 本体はオフラインで動作します。画面収録、入力監視、フルディスクアクセスは不要です。スクリーンショットや操作履歴を収集しません。
+- 本体はオフラインで動作します。v0.4.3 以降は、許可を確認したときの署名条件のハッシュを1件だけアプリの設定に保存し、更新後の復旧案内に使います。許可の有無はその都度 macOS に確認します。画面収録、入力監視、フルディスクアクセスは不要です。スクリーンショットや操作履歴を収集しません。
 - 明示的に開始した実機診断だけが、最大30秒分の件数、相対時刻、矩形、匿名ID、判定理由などを `.local/` に書き出します。ZIP 版の保存先は展開した SpaceBadges フォルダと同じ階層にある `.local/` です。診断ファイルはモードごとに上書きします。生のアプリ名、ウインドウ名、URL は記録しません。
 
 ## 表示されないとき
@@ -122,6 +124,8 @@ bash scripts/run.sh --check
 - **SpaceBadges → 全件と性能を診断（30秒）** を選び、Mission Control を開いてから閉じます。30秒後に **SpaceBadges → 画面ごとの診断結果** を開きます。たとえば3台を接続している場合、「同時に展開を検出　最大 3画面」なら、少なくとも1回は3画面の展開を同時に検出できています。画面番号は診断中だけの通し番号です。取得中断には一部のタイルを読み取れなかった回も含みます。表示指示の数は、実際に画面上で見えた数とは異なる場合があります。ソース版では `swift scripts/report.swift` で一致数、未判定数、Split View の検出件数などを確認できます。「診断開始（30秒）」は観測専用のため、その間のバッジ表示は止まります。
 
 ## 確認できた範囲と制約
+
+- v0.4.3 では、同じ画面にターミナルなどの全画面ウインドウが複数あり、アプリ名の代わりに作業名が出る場合の照合を改善しました。他のアプリの応答が遅れても、同じ画面のウインドウの位置と異なるタイトルがすべて一対一で一致すれば、アイコンとアプリ名を表示できます。タイトルや位置が曖昧な場合は表示を見送ります。3画面で同じアプリを2枚・3枚置いた条件は合成データで確認しています。[実機での確認方法](docs/Testing.md)
 
 - 複数画面は主画面の左右・上下への配置、1倍と2倍の混在、片方だけの折り畳み・応答遅延、画面構成変更を合成テストで検証しました。v0.4.1 では、3画面のいずれかで取得に失敗する状況を合成データで90回試しました。複数の物理ディスプレイでの同時表示は未確認です。
 - v0.3.0 で同じアプリを別々に全画面にしたときに2枚が未判定になったため、v0.4.0 では他のアプリが応答しない場合も期限内で照合を続けます。アプリ名や所有ウインドウを確定できないタイルには表示しません。
@@ -143,7 +147,7 @@ bash scripts/run.sh
 bash scripts/run.sh --check
 ```
 
-削除するときはアプリを終了し、アクセシビリティの一覧から SpaceBadges を外して、展開またはクローンしたフォルダを削除します。表示設定を消す場合は終了前に「バッジの設定 → 初期値に戻す」を選びます。初回案内の表示履歴も消す場合は、終了後に `defaults delete local.spacebadges.agent SpaceBadgesDidOfferPermission` を実行します。ログイン項目は登録しません。
+削除するときはアプリを終了し、アクセシビリティの一覧から SpaceBadges を外して、展開またはクローンしたフォルダを削除します。表示設定を消す場合は終了前に「バッジの設定 → 初期値に戻す」を選びます。初回案内の表示履歴も消す場合は、終了後に `defaults delete local.spacebadges.agent SpaceBadgesDidOfferPermission` を実行します。署名の比較履歴は同様に `defaults delete local.spacebadges.agent SpaceBadgesLastAllowedRequirement` で削除できます。ログイン項目は登録しません。
 
 ## 開発
 

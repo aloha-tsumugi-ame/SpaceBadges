@@ -135,6 +135,9 @@ final class AXProbe {
         frame { read(element, $0) }
     }
     private func frame(_ lookup: (String) -> CFTypeRef?) -> CGRect? {
+        Self.geometry(lookup, fallback: { note("frameFallback") })
+    }
+    static func geometry(_ lookup: (String) -> CFTypeRef?, fallback: () -> Void = {}) -> CGRect? {
         func unpack<T>(_ key: String, type: AXValueType, into output: inout T) -> Bool {
             guard let raw = lookup(key), CFGetTypeID(raw) == AXValueGetTypeID() else { return false }
             let value = raw as! AXValue
@@ -152,7 +155,7 @@ final class AXProbe {
             guard unpack("AXFrame", type: .cgRect, into: &bounds) else { return nil }
             origin = bounds.origin
             size = bounds.size
-            note("frameFallback")
+            fallback()
         }
         guard origin.x.isFinite, origin.y.isFinite, size.width.isFinite, size.height.isFinite,
             abs(origin.x) < 1e6, abs(origin.y) < 1e6, size.width < 1e6, size.height < 1e6,
@@ -507,27 +510,15 @@ final class AXProbe {
         }
         // Read the catalog once, after all strips. A slow app cannot starve a second display.
         if !pending.isEmpty, let catalog {
-            let windows = FullScreenWindows(deadline: deadline).collect(catalog.apps)
+            let windows = FullScreenWindows(deadline: deadline).collect(
+                catalog.apps, screens: screens, repeatedLabels: catalog.repeatedLabels(pending))
             if !windows.complete { note("incompleteWindowLookup") }
             if diagnostics {
                 stats["fullWindows"] = windows.windows.count
                 stats["fixtureWindows"] =
                     windows.windows.filter { $0.owner.bundle == "local.spacebadges.test.a" }.count
             }
-            let numbered = catalog.numberedGroups(pending, windows: windows.windows)
-            for i in rows.indices {
-                for j in rows[i].tiles.indices {
-                    let key = TileKey(display: rows[i].display, tile: rows[i].tiles[j].id)
-                    guard let attr = pending[key] else { continue }
-                    let match = catalog.resolveWithWindows(
-                        attr, windows: windows.windows, complete: windows.complete, titles: titles)
-                    if let group = numbered[key], match.reason == .noMatch {
-                        rows[i].tiles[j].match = group
-                    } else {
-                        rows[i].tiles[j].match = match
-                    }
-                }
-            }
+            catalog.resolveRows(&rows, pending: pending, windows: windows, titles: titles)
         }
         if diagnostics {
             for row in rows where row.finding == .expanded {

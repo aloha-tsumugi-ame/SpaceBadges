@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/signing.sh
 source scripts/common.sh
 mode="${1:-normal}"
 case "$mode" in
@@ -25,18 +26,20 @@ if [[ "$mode" == --prepared || "$mode" == --restore ]]; then
   if [[ ! -f "$archive" ]]; then echo '指定したローカルビルドの保存ファイルがありません。' >&2; exit 1; fi
   ditto -x -k "$archive" "$stage"
 else
-  args=(-c release)
+  # Random scratch paths in debug data can change the linked UUID and ad hoc identity.
+  args=(-c release -Xswiftc -gnone)
   if [[ "$mode" == --clean || "$mode" == --prepare ]]; then args+=(--scratch-path "$stage/swiftpm"); fi
   swift build "${args[@]}" --product SpaceBadges
   bin="$(swift build "${args[@]}" --show-bin-path)"
   mkdir -p "$bundle/Contents/MacOS"
   cp Resources/Info.plist "$bundle/Contents/Info.plist"
   cp "$bin/SpaceBadges" "$bundle/Contents/MacOS/SpaceBadges"
-  codesign --force --sign - --timestamp=none "$bundle"
+  sign_spacebadges_bundle "$bundle"
 fi
 plutil -lint "$bundle/Contents/Info.plist"
 [[ "$(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist")" == local.spacebadges.agent ]]
-codesign --verify --deep --strict "$bundle"
+codesign --verify --all-architectures --deep --strict "$bundle"
+warn_spacebadges_signature_change "$app" "$bundle"
 if [[ "$mode" == --prepare ]]; then
   ditto -c -k --keepParent "$bundle" "$stage/prepared.zip"
   mv "$stage/prepared.zip" .local/prepared.zip
@@ -45,6 +48,14 @@ if [[ "$mode" == --prepare ]]; then
   exit 0
 fi
 if [[ -e "$app" ]]; then
+  if cmp -s "$exe" "$bundle/Contents/MacOS/SpaceBadges" &&
+     cmp -s "$app/Contents/Info.plist" "$bundle/Contents/Info.plist" &&
+     codesign --verify --all-architectures --deep --strict "$app"; then
+    echo '同じ署名済みビルドです。現在のアプリと復元用のバックアップを保持しました。'
+    echo "$app"
+    shasum -a 256 "$exe"
+    exit 0
+  fi
   if [[ "$mode" != --restore ]]; then
     ditto -c -k --keepParent "$app" "$stage/previous.zip"
     mv "$stage/previous.zip" .local/previous.zip
