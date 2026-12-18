@@ -81,7 +81,8 @@ extension Agent {
     }
     func tick() {
         refresh(force: false)
-        guard engine.ready, !inFlight, let screen = Screen.current() else {
+        let screens = Screen.connected()
+        guard engine.ready, !inFlight, !screens.isEmpty else {
             if presented > 0 {
                 invalidate()
                 updateMenu()
@@ -97,7 +98,7 @@ extension Agent {
             let f = Fixture()
             let elapsed = Self.now - diagnostic.start
             let sample = (2..<25).contains(elapsed) ? f.row() : Sample(finding: .idle)
-            apply(sample, on: f.screen, token: engine.generation, start: Self.now, detected: Self.now)
+            apply(Survey(sample), on: [f.screen], token: engine.generation, start: Self.now, detected: Self.now)
             return
         }
         if Self.now >= refreshHosts {
@@ -106,49 +107,63 @@ extension Agent {
         }
         let token = engine.generation
         let busy = diagnostic != nil
+        let titles = appearance.titles && appearance.content != .icon
         let start = Self.now
         inFlight = true
-        watchdog = once(busy ? 0.40 : 0.25) { owner in
+        watchdog = once(AXProbe.budget(diagnostics: busy, displays: screens.count) + 0.075) { owner in
             if owner.inFlight && owner.engine.generation == token {
                 owner.invalidate()
                 owner.updateMenu()
             }
         }
         queue.async { [weak self, observedHosts, labels] in
-            let sample = AXProbe(diagnostics: busy).sample(screen: screen, hosts: observedHosts, labels: labels)
+            let sample = AXProbe(diagnostics: busy, displays: screens.count, titles: titles).survey(
+                screens: screens, hosts: observedHosts, labels: labels)
             let detected = ProcessInfo.processInfo.systemUptime
             DispatchQueue.main.async {
-                self?.apply(sample, on: screen, token: token, start: start, detected: detected)
+                self?.apply(sample, on: screens, token: token, start: start, detected: detected)
             }
         }
     }
     private func apply(
-        _ sample: Sample, on screen: Screen, token: UInt64, start: TimeInterval, detected: TimeInterval
+        _ sample: Survey, on screens: [Screen], token: UInt64, start: TimeInterval, detected: TimeInterval
     ) {
         watchdog?.invalidate()
         inFlight = false
         guard !finished else { return }
         refresh(force: false)
         if let diagnostic, !diagnostic.active(Self.now) { finishDiagnostic() }
+        guard replay || screens == Screen.connected() else {
+            resetDisplay()
+            return
+        }
         guard Self.now - detected < 0.12, engine.consume(sample, generation: token) else {
             renderer.hide()
             presented = 0
             schedule(0.04)
             return
         }
-        let plans = Badge.plan(sample, on: screen)
+        let plans = sample.badges(on: screens, settings: appearance)
         let offTiles =
             replay
-            || diagnostic != nil && Diagnostic.offTiles(sample, pointer: NSEvent.mouseLocation, screen: screen)
+            || diagnostic != nil && sample.offTiles(NSEvent.mouseLocation, screens: screens)
         var selected: [Badge] = []
         if !replay && engine.phase == .expanded {
             switch diagnostic?.mode {
             case .readOnly: break
             case .single:
-                if singleKey == nil && offTiles && Diagnostic.distinct(sample) >= 2 {
-                    singleKey = plans.first?.apps.map(\.bundle)
+                if singleKey == nil && offTiles && sample.distinct >= 2 && sample.matched.count >= 2,
+                    let first = plans.first
+                {
+                    singleKey = (first.display, first.apps.map(\.bundle))
                 }
-                if let badge = plans.first(where: { $0.apps.map(\.bundle) == singleKey }) { selected = [badge] }
+                if let singleKey,
+                    let badge = plans.first(where: {
+                        $0.display == singleKey.display && $0.apps.map(\.bundle) == singleKey.apps
+                    })
+                {
+                    selected = [badge]
+                }
             case .all, nil: selected = plans
             }
         } else {

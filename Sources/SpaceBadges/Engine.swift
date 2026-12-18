@@ -11,7 +11,7 @@ enum Phase: String {
 struct Engine {
     private(set) var phase: Phase = .idle
     private(set) var generation: UInt64 = 0
-    private(set) var latest: Sample?
+    private(set) var latest: Survey?
     private(set) var enabled = true
     private(set) var trusted = false
     private(set) var awake = true
@@ -34,6 +34,11 @@ struct Engine {
 
     @discardableResult
     mutating func consume(_ result: Sample, generation token: UInt64) -> Bool {
+        consume(Survey(result), generation: token)
+    }
+
+    @discardableResult
+    mutating func consume(_ result: Survey, generation token: UInt64) -> Bool {
         guard token == generation, ready else { return false }
         let previous = phase
         switch result.finding {
@@ -50,77 +55,101 @@ struct Engine {
     }
 }
 
-struct Placement {
+struct Placement: Equatable {
     let frame: CGRect
     let iconSide: CGFloat
     let hasText: Bool
-    static func make(in tile: CGRect, neighbors: [CGRect], split: Bool = false) -> Placement? {
-        // All coordinates here have a lower-left origin, including the preview.
-        // Keep the bottom label, outer focus ring and top-left system control clear.
+    let hasTitle: Bool
+    let lineHeight: CGFloat
+    var hasIcon: Bool { iconSide > 0 }
+
+    static func make(
+        in tile: CGRect, neighbors: [CGRect], split: Bool = false,
+        settings: Appearance = Appearance(), title: Bool = false
+    ) -> Placement? {
         let control = CGRect(x: tile.minX, y: tile.maxY - 20, width: 20, height: 20)
-        let width = min(168, floor(tile.width - 14))
-        let height = floor(tile.height - 23)
-        guard width >= 30, height >= 30 else { return nil }
-        if split {
-            // Use a single panel and a divider. Fit both halves or omit the whole badge.
-            let available = min(168, floor(tile.width - (height >= 79 ? 14 : 40)))
-            let text = available >= 84 && height >= 46
-            let side = min(32, height - (text ? 22 : 6), floor((available - 15) / 2))
-            guard side >= 20 else { return nil }
-            let w = text ? available : side * 2 + 15
-            let h = side + (text ? 22 : 6)
-            let frame = CGRect(x: tile.midX - w / 2, y: tile.minY + 15 + (height - h) / 2, width: w, height: h)
+        let available = floor(tile.height - 23)
+        let maxWidth = min(settings.size == .large ? 190 : 168, floor(tile.width - 14))
+        guard maxWidth >= 30, available >= 22 else { return nil }
+        let line: CGFloat = settings.size == .large ? 17 : 15
+        let minWidth: CGFloat = split ? 84 : 68
+        let wantsIcon = settings.content != .name
+        // Preserve both halves and the system control. Drop the optional title
+        // first, then text for very small thumbnails in the combined mode.
+        func fit(text: Bool, subtitle: Bool) -> Placement? {
+            let extra: CGFloat = subtitle ? 13 : 0
+            let padding: CGFloat = text ? line + 7 + extra : 6
+            var side: CGFloat = wantsIcon ? min(settings.size.icon, available - padding) : 0
+            let minimum: CGFloat = split && !text ? 20 : 24
+            if wantsIcon && side < minimum { return nil }
+            if side + padding > available { return nil }
+            let y = tile.minY + 15 + (available - side - padding) / 2
+            let clearWidth = y + side + padding > control.minY ? floor(tile.width - 40) : maxWidth
+            let width: CGFloat
+            if text {
+                width = min(maxWidth, clearWidth)
+                guard width >= minWidth else { return nil }
+                if split && wantsIcon { side = min(side, floor((width - 15) / 2)) }
+            } else {
+                let limit = split ? floor((clearWidth - 15) / 2) : maxWidth - 6
+                side = min(side, limit)
+                width = split ? 2 * side + 15 : side + 6
+            }
+            guard !wantsIcon || side >= minimum else { return nil }
+            let h = side + padding
+            var frame = CGRect(
+                x: tile.midX - width / 2, y: tile.minY + 15 + (available - h) / 2, width: width, height: h)
+            if !text && frame.intersects(control) { frame.origin.y = tile.minY + 15 }
             guard tile.insetBy(dx: 5, dy: 5).contains(frame), !frame.intersects(control),
                 !neighbors.contains(where: { $0.intersects(frame) })
             else { return nil }
-            return Placement(frame: frame, iconSide: side, hasText: text)
+            return Placement(frame: frame, iconSide: side, hasText: text, hasTitle: subtitle, lineHeight: line)
         }
-        let text = width >= 68 && height >= 46
-        let side = min(32, height - (text ? 22 : 6), width - 6)
-        let size = CGSize(width: text ? width : side + 6, height: side + (text ? 22 : 6))
-        let y = tile.minY + 15 + (height - size.height) / 2
-        var frame = CGRect(x: tile.midX - size.width / 2, y: y, width: size.width, height: size.height)
-        if frame.intersects(control) {
-            let safeWidth = tile.width - 40
-            if text && safeWidth >= 68 {
-                frame.origin.x = tile.midX - safeWidth / 2
-                frame.size.width = safeWidth
-            } else {
-                let icon = min(32, height - 6, tile.width - 16)
-                guard icon >= 24 else { return nil }
-                frame = CGRect(
-                    x: tile.midX - (icon + 6) / 2, y: tile.minY + 15,
-                    width: icon + 6, height: icon + 6)
-                guard !frame.intersects(control), !neighbors.contains(where: { $0.intersects(frame) }) else {
-                    return nil
-                }
-                return Placement(frame: frame, iconSide: icon, hasText: false)
+        if settings.content != .icon {
+            if title && settings.titles && !split, let result = fit(text: true, subtitle: true) {
+                return result
             }
+            if let result = fit(text: true, subtitle: false) { return result }
         }
-        guard tile.insetBy(dx: 5, dy: 5).contains(frame), !frame.intersects(control),
-            !neighbors.contains(where: { $0.intersects(frame) })
-        else { return nil }
-        return Placement(frame: frame, iconSide: side, hasText: text)
+        return wantsIcon ? fit(text: false, subtitle: false) : nil
     }
 }
 
-struct Badge {
+struct Badge: Equatable {
     let apps: [AppIdentity]
     let placement: Placement
     let tile: Int
+    let display: UInt32
+    let appearance: Appearance
+    let title: String?
+    var key: TileKey { TileKey(display: display, tile: tile) }
 
-    static func plan(_ sample: Sample, on screen: Screen) -> [Badge] {
+    static func plan(
+        _ sample: Sample, on screen: Screen, settings: Appearance = Appearance(),
+        counts: [String: Int]? = nil
+    ) -> [Badge] {
         guard sample.finding == .expanded, sample.display == screen.id else { return [] }
+        let counts =
+            counts
+            ?? Dictionary(grouping: sample.matched.flatMap { $0.match.apps }, by: \.bundle).mapValues(\.count)
         return sample.matched.compactMap { item in
             guard let rect = item.rect, screen.inStrip(rect) else { return nil }
+            var title: String?
+            if settings.titles, settings.content != .icon, let app = item.match.app,
+                counts[app.bundle, default: 0] > 1, let raw = item.match.windowTitle, raw != app.name
+            {
+                let line = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                if !line.isEmpty { title = line.count > 36 ? String(line.prefix(35)) + "…" : line }
+            }
             let others = sample.tiles.filter { $0.id != item.id }.compactMap(\.rect).map(screen.convert)
             guard
                 let placement = Placement.make(
-                    in: screen.layoutBounds(rect), neighbors: others, split: item.match.apps.count == 2)
-            else {
-                return nil
-            }
-            return Badge(apps: item.match.apps, placement: placement, tile: item.id)
+                    in: screen.layoutBounds(rect), neighbors: others,
+                    split: item.match.apps.count == 2, settings: settings, title: title != nil)
+            else { return nil }
+            return Badge(
+                apps: item.match.apps, placement: placement, tile: item.id, display: screen.id,
+                appearance: settings, title: placement.hasTitle ? title : nil)
         }
     }
 }

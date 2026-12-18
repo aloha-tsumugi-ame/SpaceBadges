@@ -19,15 +19,16 @@ final class Agent: NSObject, NSApplicationDelegate {
             let online = checkSession()
             let trusted = AXIsProcessTrusted()
             print("gui=\(online) screens=\(NSScreen.screens.count) trusted=\(trusted)")
-            if online, let screen = Screen.current() {
-                let sample = AXProbe(diagnostics: true).sample(
-                    screen: screen, hosts: AXProbe.hostPIDs(), labels: .system())
+            let screens = Screen.connected()
+            if online, !screens.isEmpty {
+                let sample = AXProbe(diagnostics: true, displays: screens.count).survey(
+                    screens: screens, hosts: AXProbe.hostPIDs(), labels: .system())
                 print(
                     "probe=\(sample.finding.rawValue) matched=\(sample.matched.count) unknown=\(sample.unknown)"
                 )
                 if args.contains("--inspect") {
-                    let outside = Diagnostic.offTiles(sample, pointer: NSEvent.mouseLocation, screen: screen)
-                    print("noHover=\(outside) distinct=\(Diagnostic.distinct(sample))")
+                    let outside = sample.offTiles(NSEvent.mouseLocation, screens: screens)
+                    print("noHover=\(outside) distinct=\(sample.distinct)")
                     let now = Self.now
                     var report = Diagnostic(mode: .readOnly, start: now)
                     report.record(
@@ -63,6 +64,8 @@ final class Agent: NSObject, NSApplicationDelegate {
     var trusted: Bool { replay || (testing ? testTrusted : AXIsProcessTrusted()) }
     var guided: Bool { testing ? testGuides > 0 : UserDefaults.standard.bool(forKey: guideKey) }
 
+    var appearance = Appearance.load()
+    var actions: [(NSMenuItem, (Appearance) -> Bool, (inout Appearance) -> Void)] = []
     var engine = Engine()
     let renderer = Renderer()
     let queue = DispatchQueue(label: "local.spacebadges.read", qos: .userInitiated)
@@ -80,7 +83,7 @@ final class Agent: NSObject, NSApplicationDelegate {
     var deadline: Timer?
     var summary = ""
     var presented = 0
-    var singleKey: [String]?
+    var singleKey: (display: UInt32, apps: [String])?
     var item: NSStatusItem!
     let menu = NSMenu()
     let stateLine = NSMenuItem()
@@ -110,6 +113,8 @@ final class Agent: NSObject, NSApplicationDelegate {
         }
         add(stateLine, "SpaceBadges")
         add(toggle, "一時停止", #selector(toggleEnabled))
+        if testing || replay { appearance = Appearance() }
+        addAppearanceMenu()
         menu.addItem(.separator())
         add(permissionLine, "アクセシビリティ")
         add(guide, "許可を案内（初回のみ）…", #selector(offer))
@@ -272,7 +277,22 @@ final class Agent: NSObject, NSApplicationDelegate {
         let panel = Overlay()
         let passive =
             !panel.canBecomeKey && !panel.canBecomeMain && panel.ignoresMouseEvents && !panel.isVisible
-        testOK = initiallyDenied && once && paused && deniedAgain && restored && lost && passive
+        // Execute the actual submenu selectors without writing any user preferences.
+        func choose(_ label: String) {
+            guard let entry = actions.first(where: { $0.0.title == label })?.0, let submenu = entry.menu else {
+                return
+            }
+            submenu.performActionForItem(at: submenu.index(of: entry))
+        }
+        choose("名前のみ")
+        choose("大")
+        choose("薄め（60%）")
+        choose("同じアプリのときだけウインドウ名を表示")
+        let changed = appearance == Appearance(content: .name, size: .large, background: .light, titles: true)
+        choose("初期値に戻す")
+        let settingsOK = changed && appearance == Appearance()
+        print("settings=\(settingsOK)")
+        testOK = settingsOK && initiallyDenied && once && paused && deniedAgain && restored && lost && passive
         print(
             "simulatedPermission=true guides=\(testGuides) pause=\(paused) resume=\(deniedAgain) restored=\(restored) loss=\(lost) passive=\(passive)"
         )

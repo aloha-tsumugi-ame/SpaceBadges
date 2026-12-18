@@ -14,7 +14,7 @@ let start = ProcessInfo.processInfo.systemUptime
 var last = ""
 var samples = 0
 var focused = 0
-let screen = CGDisplayBounds(CGMainDisplayID())
+
 repeat {
     let t = ProcessInfo.processInfo.systemUptime - start
     guard !agent.isTerminated else {
@@ -35,7 +35,10 @@ repeat {
     }.sorted { $0.minX < $1.minX }
     samples += 1
     if agent.isActive { focused += 1 }
-    let outside = NSEvent.mouseLocation.y < screen.height * 0.77
+    let pointer = NSEvent.mouseLocation
+    let outside = !NSScreen.screens.contains { display in
+        display.frame.contains(pointer) && pointer.y >= display.frame.maxY - display.frame.height * 0.23
+    }
     let state = "visible=\(frames.count) allocated=\(list.count) pointerOutsideTop=\(outside)"
     if last != state {
         print("ms=\(Int(t*1000)) \(state)")

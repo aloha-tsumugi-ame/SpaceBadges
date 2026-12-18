@@ -12,7 +12,14 @@ enum Mode: String, Codable {
 }
 struct Diagnostic {
     // Only the explicit schema below can reach disk. No AX strings, bundle IDs, PIDs or pointer positions.
+    struct Display: Codable {
+        let screen: Int
+        let finding: Finding
+        let list: CGRect?
+        let matched, unknown, displayed: Int
+    }
     struct Measurement: Codable {
+        let screen: Int
         let id: Int
         let rect: CGRect?
         let apps: [Int]
@@ -26,6 +33,7 @@ struct Diagnostic {
         let viaPoint: Bool
         let roles: [String: Int]
         let list: CGRect?
+        let displays: [Display]
         let rows: [Measurement]
         let noHover: Bool
         let matched, unknown, displayed, pool: Int
@@ -43,6 +51,7 @@ struct Diagnostic {
     private(set) var events: [Event] = []
     private(set) var peak = 0
     private(set) var separate = 0
+    private var screens: [UInt32: Int] = [:]
     private var ids: [String: Int] = [:]
     private var previouslyExpanded = false
     init(mode: Mode, start: TimeInterval) {
@@ -64,36 +73,58 @@ struct Diagnostic {
         _ sample: Sample, at time: TimeInterval, offTiles: Bool, plans: [Badge],
         shown: Set<Int>, pool: Int, query: Double, command: Double
     ) {
+        record(
+            Survey(sample), at: time, offTiles: offTiles, plans: plans,
+            shown: Set(shown.map { TileKey(display: sample.display, tile: $0) }),
+            pool: pool, query: query, command: command)
+    }
+
+    mutating func record(
+        _ survey: Survey, at time: TimeInterval, offTiles: Bool, plans: [Badge],
+        shown: Set<TileKey>, pool: Int, query: Double, command: Double
+    ) {
         guard active(time) && events.count < 400 else { return }
-        let count = sample.matched.count
+        let count = survey.matched.count
         peak = max(peak, count)
-        if offTiles && sample.finding == .expanded { separate = max(separate, Self.distinct(sample)) }
+        if offTiles && survey.finding == .expanded { separate = max(separate, survey.distinct) }
         var rows: [Measurement] = []
-        for tile in sample.tiles {
-            let aliases = tile.match.apps.compactMap { app -> Int? in
-                if ids[app.bundle] == nil { ids[app.bundle] = ids.count + 1 }
-                return ids[app.bundle]
+        var displays: [Display] = []
+        for sample in survey.rows {
+            if screens[sample.display] == nil { screens[sample.display] = screens.count + 1 }
+            guard let screen = screens[sample.display] else { continue }
+            displays.append(
+                Display(
+                    screen: screen, finding: sample.finding, list: sample.listFrame,
+                    matched: sample.matched.count, unknown: sample.finding == .expanded ? sample.unknown : 0,
+                    displayed: shown.filter { $0.display == sample.display }.count))
+            for tile in sample.tiles {
+                let aliases = tile.match.apps.compactMap { app -> Int? in
+                    if ids[app.bundle] == nil { ids[app.bundle] = ids.count + 1 }
+                    return ids[app.bundle]
+                }
+                let key = TileKey(display: sample.display, tile: tile.id)
+                var suppression: Reason?
+                if !aliases.isEmpty, mode == .all, !shown.contains(key) {
+                    suppression = plans.contains { $0.key == key } ? .noIcon : .unsafeLayout
+                }
+                rows.append(
+                    Measurement(
+                        screen: screen, id: tile.id, rect: tile.rect, apps: aliases,
+                        reason: tile.match.reason, suppression: suppression))
             }
-            var suppression: Reason?
-            if !aliases.isEmpty, mode == .all, !shown.contains(tile.id) {
-                suppression = plans.contains { $0.tile == tile.id } ? .noIcon : .unsafeLayout
-            }
-            rows.append(
-                Measurement(
-                    id: tile.id, rect: tile.rect, apps: aliases,
-                    reason: tile.match.reason, suppression: suppression))
         }
         var transition: String?
         if mode != .readOnly {
             if !previouslyExpanded && !shown.isEmpty { transition = "show" }
-            if previouslyExpanded && sample.finding != .expanded { transition = "hide" }
+            if previouslyExpanded && shown.isEmpty { transition = "hide" }
             previouslyExpanded = !shown.isEmpty
         }
         events.append(
             Event(
-                ms: Int((time - start) * 1000), finding: sample.finding, host: sample.host,
-                viaPoint: sample.viaPoint, roles: sample.roleCounts, list: sample.listFrame, rows: rows,
-                noHover: offTiles, matched: count, unknown: sample.unknown, displayed: shown.count, pool: pool,
+                ms: Int((time - start) * 1000), finding: survey.finding, host: survey.rows.first?.host ?? 0,
+                viaPoint: survey.rows.contains(where: { $0.viaPoint }), roles: survey.roles,
+                list: survey.rows.first?.listFrame, displays: displays, rows: rows,
+                noHover: offTiles, matched: count, unknown: survey.unknown, displayed: shown.count, pool: pool,
                 queryMS: query * 1000, commandMS: command * 1000, transition: transition))
     }
     func report(now: TimeInterval) -> Report {

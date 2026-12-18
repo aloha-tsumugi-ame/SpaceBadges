@@ -4,7 +4,12 @@ import Foundation
 struct Row: Decodable {
     let suppression, reason: String?
 }
+struct Display: Decodable {
+    let screen, matched, unknown, displayed: Int
+    let finding: String
+}
 struct Event: Decodable {
+    let displays: [Display]?
     let ms: Int
     let finding: String
     let rows: [Row]
@@ -45,6 +50,13 @@ for type in ["readOnly", "single", "all"] {
     print("  表示指示最大 \(active.map(\.displayed).max() ?? 0)枚　最大パネル数 \(r.samples.map(\.pool).max() ?? 0)")
     print("  表示 \(opens)回 中央値 \(format(r.showMedianMS))　消去 \(closes)回 中央値 \(format(r.hideMedianMS))")
     print("  観測間隔中央値 \(format(median(gaps)))　照会中央値 \(format(median(r.samples.map(\.queryMS))))")
+    let displays = r.samples.flatMap { $0.displays ?? [] }
+    for id in Set(displays.map(\.screen)).sorted() {
+        let frames = displays.filter { $0.screen == id && $0.finding == "expanded" }
+        print(
+            "  画面 \(id)　展開 \(frames.count)標本　最大一致 \(frames.map(\.matched).max() ?? 0)枚　表示指示最大 \(frames.map(\.displayed).max() ?? 0)枚　未判定最大 \(frames.map(\.unknown).max() ?? 0)枚"
+        )
+    }
     let split = active.map { $0.rows.filter { $0.reason == "splitPair" }.count }.max() ?? 0
     let shown =
         active.map { $0.rows.filter { $0.reason == "splitPair" && $0.suppression == nil }.count }.max() ?? 0

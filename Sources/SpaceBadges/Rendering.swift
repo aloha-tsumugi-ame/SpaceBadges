@@ -10,24 +10,34 @@ final class BadgeView: NSView {
         Self.paint(model, icons: icons, in: bounds)
     }
     static func paint(_ badge: Badge, icons: [NSImage], in rect: CGRect) {
-        guard !icons.isEmpty, icons.count == badge.apps.count else { return }
-        NSColor(calibratedWhite: 0.062, alpha: 0.85).setFill()
+        let layout = badge.placement
+        let count = badge.apps.count
+        guard count > 0, !layout.hasIcon || icons.count == count else { return }
+        NSColor(calibratedWhite: 0.062, alpha: badge.appearance.background.alpha).setFill()
         NSBezierPath(roundedRect: rect, xRadius: 9, yRadius: 9).fill()
-        let side = badge.placement.iconSide
-        let width = rect.width / CGFloat(icons.count)
-        if icons.count == 2 {
+        let width = rect.width / CGFloat(count)
+        if count == 2 {
             NSColor.white.withAlphaComponent(0.25).setFill()
             NSRect(x: rect.midX - 0.5, y: rect.minY + 6, width: 1, height: rect.height - 12).fill()
         }
-        for (index, icon) in icons.enumerated() {
+        for (index, app) in badge.apps.enumerated() {
             let x = rect.minX + CGFloat(index) * width
-            let target = CGRect(x: x + (width - side) / 2, y: rect.maxY - side - 3, width: side, height: side)
-            icon.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1)
-            if badge.placement.hasText {
-                drawLabel(
-                    badge.apps[index].name,
-                    in: CGRect(x: x + 4, y: rect.minY + 3, width: width - 8, height: 15),
-                    size: icons.count == 2 ? 11 : 11.5)
+            if layout.hasIcon {
+                let side = layout.iconSide
+                let target = CGRect(
+                    x: x + (width - side) / 2, y: rect.maxY - side - 3, width: side, height: side)
+                icons[index].draw(in: target, from: .zero, operation: .sourceOver, fraction: 1)
+            }
+            if layout.hasText {
+                let label = CGRect(
+                    x: x + 4, y: rect.minY + 3 + (layout.hasTitle ? 13 : 0),
+                    width: width - 8, height: layout.lineHeight)
+                drawLabel(app.name, in: label, size: badge.appearance.size.font - (count == 2 ? 0.5 : 0))
+                if let title = badge.title {
+                    drawLabel(
+                        title, in: CGRect(x: x + 4, y: rect.minY + 3, width: width - 8, height: 13),
+                        size: 10, color: NSColor.white.withAlphaComponent(0.86))
+                }
             }
         }
     }
@@ -65,12 +75,17 @@ final class Overlay: NSPanel {
         contentView = badgeView
         setAccessibilityElement(false)
     }
+    func dismiss() {
+        if isVisible { orderOut(nil) }
+        badgeView.model = nil
+        badgeView.icons = []
+    }
     func present(_ badge: Badge, icons: [NSImage]) {
         let old = badgeView.model
         badgeView.model = badge
         badgeView.icons = icons
         if frame != badge.placement.frame { setFrame(badge.placement.frame, display: false) }
-        if old?.apps != badge.apps || old?.placement.frame.size != badge.placement.frame.size || !isVisible {
+        if old != badge || !isVisible {
             badgeView.needsDisplay = true
         }
         if !isVisible { orderFrontRegardless() }
@@ -83,17 +98,17 @@ final class Renderer {
     var allocated: Int { pool.count }
     var visible: Int { pool.filter(\.isVisible).count }
     func hide() {
-        for panel in pool where panel.isVisible { panel.orderOut(nil) }
+        for panel in pool { panel.dismiss() }
     }
     func reset() {
         hide()
         pool.removeAll()
         icons.removeAll()
     }
-    func draw(_ badges: [Badge]) -> Set<Int> {
-        var displayed = Set<Int>()
-        for badge in badges {
-            let resolved = badge.apps.compactMap { app -> NSImage? in
+    func draw(_ badges: [Badge]) -> Set<TileKey> {
+        var displayed = Set<TileKey>()
+        for badge in badges where !displayed.contains(badge.key) {
+            let resolved = (badge.placement.hasIcon ? badge.apps : []).compactMap { app -> NSImage? in
                 if icons[app] == nil {
                     icons[app] =
                         NSRunningApplication.runningApplications(withBundleIdentifier: app.bundle)
@@ -101,13 +116,13 @@ final class Renderer {
                 }
                 return icons[app]
             }
-            guard resolved.count == badge.apps.count else { continue }
+            guard !badge.placement.hasIcon || resolved.count == badge.apps.count else { continue }
             let index = displayed.count
             if pool.count <= index { pool.append(Overlay()) }
             pool[index].present(badge, icons: resolved)
-            displayed.insert(badge.tile)
+            displayed.insert(badge.key)
         }
-        for panel in pool.dropFirst(displayed.count) where panel.isVisible { panel.orderOut(nil) }
+        for panel in pool.dropFirst(displayed.count) { panel.dismiss() }
         return displayed
     }
 }

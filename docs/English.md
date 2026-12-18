@@ -10,7 +10,7 @@ SpaceBadges adds app icons and names to the expanded Spaces bar in Mission Contr
 
 ## Quick start
 
-[**Download the macOS universal ZIP (v0.3.0)**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.3.0/SpaceBadges-v0.3.0-macOS-universal.zip) · [Release notes](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.3.0) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.3.0/SpaceBadges-v0.3.0-macOS-universal.zip.sha256)
+[**Download the macOS universal ZIP (v0.4.0)**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.0/SpaceBadges-v0.4.0-macOS-universal.zip) · [Release notes](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.4.0) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.0/SpaceBadges-v0.4.0-macOS-universal.zip.sha256)
 
 1. Extract the ZIP, move the SpaceBadges folder to a permanent location and open **SpaceBadges.app**.
 2. If **SB !** appears, go to **System Settings → Privacy & Security → Accessibility** and enable that copy of SpaceBadges. Choose **許可を再確認** in the SB menu.
@@ -37,9 +37,10 @@ bash scripts/run.sh
 
 Keep the locally signed app in `dist/`. On subsequent launches, run `bash scripts/run.sh`. Stop it with `bash scripts/run.sh --stop`. If permission stops working after a rebuild, remove the old SpaceBadges entry in Accessibility and add the current app again. To uninstall, quit the app, remove that permission and delete the cloned folder.
 
-## Scope and privacy
+## Displays, appearance and privacy
 
-- The app targets the primary display. A regular desktop with windows tiled side by side has no badge. Smaller tiles can show icons only. Ambiguous matches and incomplete pairs are skipped.
-- Accessibility data varies across macOS versions and languages. Multiple full-screen windows from one app and Split View pairs can go unidentified. On macOS 26.5.1 in Japanese, v0.3.0 displayed eight badges at once. The two app names, icons and order within one Split View badge were also visually confirmed. In a separate test, two full-screen Spaces from the same app were both skipped. The main branch continues checking other apps when one fails to respond. The effect on this multi-window case still needs a live retest.
-- The app works offline. It reads Accessibility information and may compare full-screen window titles in memory to resolve ambiguous Space labels. It does not record the screen or save those titles.
-- Optional 30-second diagnostics store counts, relative timings, geometry, anonymous IDs and match reasons locally under `.local/`. To report a problem, share reproduction steps, OS version, display count, language and expected vs. actual counts. Please omit private screenshots and raw diagnostics.
+- SpaceBadges monitors the expanded Spaces bar on each display. It drops stale badges when the display configuration changes and skips any row it cannot safely assign. Layout and mixed scale factors have synthetic test coverage. A physical multi-monitor test is pending.
+- In **SB → バッジの設定**, choose **表示形式** (icon and name, icon only or name only), **サイズ** (size), or **背景の濃さ** (background opacity). **初期値に戻す** resets these preferences. Changes are saved locally.
+- **同じアプリのときだけウインドウ名を表示** adds a short title to distinguish repeated full-screen apps when the individual window can be identified. It is off by default. When enabled, titles may be visible to anyone viewing your screen. They are omitted for icon-only mode, small thumbnails and Split View.
+- Multiple windows of the same app can go unidentified when Accessibility provides incomplete information. A regular desktop with side-by-side windows has no badge.
+- SpaceBadges works offline. It may compare full-screen window titles in memory and does not save them or record the screen. Optional 30-second diagnostics store counts, relative timings, geometry, anonymous IDs and match reasons locally under `.local/`. To report a problem, share reproduction steps, OS version, display count, language and expected vs. actual counts. Please omit private screenshots and raw diagnostics.

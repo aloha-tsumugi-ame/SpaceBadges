@@ -4,9 +4,9 @@
 
 上部の「操作スペース」バーを展開すると、フルスクリーンのサムネイルにアイコンと名前が並びます。1枚ずつポインタを合わせる必要はありません。
 
-[**macOS 用 ZIP をダウンロード（v0.3.0）**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.3.0/SpaceBadges-v0.3.0-macOS-universal.zip) · [リリース情報](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.3.0) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.3.0/SpaceBadges-v0.3.0-macOS-universal.zip.sha256)
+[**macOS 用 ZIP をダウンロード（v0.4.0）**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.0/SpaceBadges-v0.4.0-macOS-universal.zip) · [リリース情報](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.4.0) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.0/SpaceBadges-v0.4.0-macOS-universal.zip.sha256)
 
-A macOS menu bar app that labels full-screen Spaces and identified Split View pairs in Mission Control. [English quick start](docs/English.md)
+A macOS menu bar app that labels full-screen Spaces and Split View pairs across displays in Mission Control. [English quick start](docs/English.md)
 
 ![通常のデスクトップには何も重ねず、フルスクリーンには1つ、Split Viewには左右2つのバッジを表示する例](docs/preview.png)
 
@@ -19,9 +19,29 @@ A macOS menu bar app that labels full-screen Spaces and identified Split View pa
 3. メニューバーに **SB !** が出たら、**システム設定 → プライバシーとセキュリティ → アクセシビリティ** で、そのアプリを追加してオンにします。**SB → 許可を再確認** を選びます。
 4. アプリをフルスクリーンにして Control ＋ ↑ を押し、上部のサムネイルを展開します。
 
-> **プレビュー版** · macOS 13 以上を対象とした Universal アプリです。Apple Silicon の macOS 26.5.1 で動作確認しました。Intel Mac での実行は未確認です。
+> **プレビュー版** · macOS 13 以上を対象とした Universal アプリです。Apple Silicon の macOS 26.5.1 で開発しています。Intel Mac での実行は未確認です。
 >
 > アドホック署名で、Developer ID 署名と Apple の公証はありません。macOS や組織の設定で起動が制限される場合があります。業務用 Mac では組織の管理ルールに従ってください。[Apple の案内](https://support.apple.com/ja-jp/102445)
+
+## ディスプレイと表示の設定
+
+複数のディスプレイを接続すると、各画面の上部に展開されたサムネイルを自動で調べます。表示先を選ぶ操作は不要です。片方の一覧が閉じたり折り畳まれたりすると、その画面のバッジだけが消えます。画面の配置や倍率が変わると配置を計算し直します。
+
+**SB → バッジの設定** で次の項目を変更できます。設定はこの Mac に保存されます。
+
+| 項目 | 選択肢 | 初期値 |
+| --- | --- | --- |
+| 表示形式 | アイコンと名前、アイコンのみ、名前のみ | アイコンと名前 |
+| サイズ | 小、標準、大 | 標準 |
+| 背景の濃さ | 60%、85%、100% | 85% |
+| 同じアプリのときだけウインドウ名を表示 | オン、オフ | オフ |
+| 初期値に戻す | 表示設定だけをリセット | — |
+
+![表示例。アイコンのみ、短いタイトルで区別した2枚のNami、名前だけのSplit View](docs/styles.png)
+
+*複数の設定を並べた合成図。設定は全画面に共通です。*
+
+タイトルをオンにすると、同一アプリが複数あり、個々のウインドウとの対応まで確認できた場合に短いタイトルを加えます。対応が曖昧なとき、アイコンのみのとき、狭いとき、分割タイルにはタイトルを出しません。画面共有中は文書名などが相手に見えることがあるため、必要に応じてオフにしてください。
 
 ## ソースからビルドする場合
 
@@ -80,7 +100,7 @@ bash scripts/run.sh --check
 | --- | --- |
 | フルスクリーン | 識別できた各タイルにアプリのアイコンと名前 |
 | Split View | 左右の両方を識別できたとき、1つのタイルに2つのアイコンと名前 |
-| 狭いタイル | 名前を省略。アイコンも収まらないときは非表示 |
+| 狭いタイル | 「アイコンと名前」ではアイコンだけに縮小。選んだ形式が安全に収まらなければ非表示 |
 | 通常のデスクトップ、デスクトップ上の左右整列、中央のウインドウ、追加ボタン | 非表示 |
 | 片側が不明、候補が複数、照合結果が矛盾 | 誤表示を避けるため非表示 |
 
@@ -89,7 +109,7 @@ bash scripts/run.sh --check
 ## 仕組みとプライバシー
 
 - [Accessibility API](https://developer.apple.com/documentation/applicationservices/axuielement_h) で上部の列とタイルの矩形を確認し、実行中のアプリ名や関連する全画面ウインドウと照合します。実アプリのアイコンをマウス操作が通過するパネルに描きます。
-- 名前で判定できない場合、全画面ウインドウのタイトル全体をメモリ内で照合することがあります。タイトルをバッジに表示したり、ファイルに記録したりしません。
+- 名前で判定できない場合、全画面ウインドウのタイトル全体をメモリ内で照合することがあります。ウインドウ名は初期状態では表示せず、設定や診断ファイルにも記録しません。
 - 本体はオフラインで動作します。画面収録、入力監視、フルディスクアクセスは不要です。スクリーンショットや操作履歴を収集しません。
 - 明示的に開始した実機診断だけが、最大30秒分の件数、相対時刻、矩形、匿名ID、判定理由などを `.local/` に書き出します。ZIP 版の保存先は展開した SpaceBadges フォルダと同じ階層にある `.local/` です。診断ファイルはモードごとに上書きします。生のアプリ名、ウインドウ名、URL は記録しません。
 
@@ -101,10 +121,10 @@ bash scripts/run.sh --check
 
 ## 確認できた範囲と制約
 
-- 日本語環境の [v0.3.0](https://github.com/aloha-tsumugi-ame/SpaceBadges/tree/v0.3.0) で、Split View 1枚を含む対象8枚に同時にバッジを表示しました。分割した1枚は左右の名前・アイコンと順序を目視でも確認しました。すべての組み合わせでの正答率は未検証です。
-- **同じアプリを別々の全画面で複数開いた場合**、そのアプリのバッジが出ないことがあります。テスト用の A を2枚、B を1枚開く試験では A の2枚が未判定になりました。Split View はこの条件でも検出できました。
-- main では、一部のアプリが応答しなくても他のアプリの照会を続けるよう変更しました。上記の複数画面での改善は実機で再確認が必要です。
-- 現在の対象は主画面です。macOS のバージョンや言語によって、上部の要素構成や表示名が変わる場合があります。待機時の観測間隔は約320 ms、展開中は約100 msです。
+- 複数画面は主画面の左右・上下への配置、1倍と2倍の混在、片方だけの折り畳み・応答遅延、画面構成変更を合成テストで検証しました。複数の物理ディスプレイでの同時表示は未確認です。
+- v0.3.0 で同じアプリを別々に全画面にしたときに2枚が未判定になったため、v0.4.0 では他のアプリが応答しない場合も期限内で照合を続けます。アプリ名や所有ウインドウを確定できないタイルには表示しません。
+- 日本語環境の v0.3.0 では Split View の左右の名前・アイコンと順序を目視確認しています。macOS のバージョンや言語によって、上部の列や名前を取得できない場合があります。
+- 待機時の観測間隔は約320 ms、展開中は約100 msです。
 
 [不具合の報告](https://github.com/aloha-tsumugi-ame/SpaceBadges/issues) には macOS のバージョン、表示言語、画面数、再現手順、期待した件数と実際の件数を添えてください。個人情報を含む画面や診断ファイルの添付は不要です。
 
@@ -121,7 +141,7 @@ bash scripts/run.sh
 bash scripts/run.sh --check
 ```
 
-削除するときはアプリを終了し、アクセシビリティの一覧から SpaceBadges を外して、展開またはクローンしたフォルダを削除します。初回案内の表示履歴も消す場合は、終了後に `defaults delete local.spacebadges.agent SpaceBadgesDidOfferPermission` を実行します。ログイン項目は登録しません。
+削除するときはアプリを終了し、アクセシビリティの一覧から SpaceBadges を外して、展開またはクローンしたフォルダを削除します。表示設定を消す場合は終了前に「バッジの設定 → 初期値に戻す」を選びます。初回案内の表示履歴も消す場合は、終了後に `defaults delete local.spacebadges.agent SpaceBadgesDidOfferPermission` を実行します。ログイン項目は登録しません。
 
 ## 開発
 

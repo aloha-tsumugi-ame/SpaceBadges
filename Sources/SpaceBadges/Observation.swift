@@ -1,43 +1,11 @@
 import AppKit
 import ApplicationServices
 
-struct Screen {
-    let id: UInt32
-    let primary: CGRect
-    let only: Bool
-    var scale: CGFloat = 1
-    @MainActor static func current() -> Screen? {
-        guard let screen = NSScreen.screens.first,
-            let number = screen.deviceDescription[.init("NSScreenNumber")] as? NSNumber
-        else { return nil }
-        return Screen(
-            id: number.uint32Value, primary: screen.frame, only: NSScreen.screens.count == 1,
-            scale: screen.backingScaleFactor)
-    }
-    // Global AX coordinates are in points relative to the primary display's top left.
-    func convert(_ rect: CGRect) -> CGRect {
-        CGRect(
-            x: primary.minX + rect.minX, y: primary.maxY - rect.maxY,
-            width: rect.width, height: rect.height)
-    }
-    // Round *inwards* at the backing pixel boundary. AX input and output stay in points.
-    func layoutBounds(_ rect: CGRect) -> CGRect {
-        let points = convert(rect)
-        let x = ceil(points.minX * scale) / scale
-        let y = ceil(points.minY * scale) / scale
-        return CGRect(
-            x: x, y: y, width: max(0, floor(points.maxX * scale) / scale - x),
-            height: max(0, floor(points.maxY * scale) / scale - y))
-    }
-    func inStrip(_ r: CGRect) -> Bool {
-        r.width > 0 && r.height > 0 && r.minY >= -2 && r.midY <= primary.height * 0.23
-            && r.height < primary.height * 0.38 && r.minX >= -2 && r.maxX <= primary.width + 2
-    }
-}
 struct Tile {
     var id: Int
     var rect: CGRect?
     var match: Match
+
 }
 enum Finding: String, Codable {
     case idle, collapsed, expanded, noHost, noList, noRows, otherDisplay, timeout, denied
@@ -118,9 +86,15 @@ final class AXProbe {
     private var stats: [String: Int] = [:]
     private var expired: Bool { ProcessInfo.processInfo.systemUptime >= deadline }
 
-    init(diagnostics: Bool) {
+    private let titles: Bool
+    static func budget(diagnostics: Bool, displays: Int) -> TimeInterval {
+        (diagnostics ? 0.32 : 0.18) + min(0.12, Double(max(0, displays - 1)) * 0.04)
+    }
+    init(diagnostics: Bool, displays: Int = 1, titles: Bool = false) {
+        self.titles = titles
         self.diagnostics = diagnostics
-        deadline = ProcessInfo.processInfo.systemUptime + (diagnostics ? 0.32 : 0.18)
+        deadline =
+            ProcessInfo.processInfo.systemUptime + Self.budget(diagnostics: diagnostics, displays: displays)
     }
     private func read(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
         guard !expired else { return nil }
@@ -202,6 +176,9 @@ final class AXProbe {
             var pid: pid_t = 0
             if AXUIElementGetPid(window, &pid) == .success {
                 value.related.append(pid)
+                if titles && !value.multiple && windows.count == 1 {
+                    value.linkedTitle = read(window, kAXTitleAttribute) as? String
+                }
                 if windows.count == 2, let rect = frame(window) { located.append((pid, rect)) }
             }
         }
@@ -243,9 +220,14 @@ final class AXProbe {
         return centered
     }
 
+    private struct Reading {
+        var sample: Sample
+        var unresolved = [Int: TileAttributes]()
+    }
+
     private func inspect(
-        _ list: AXUIElement, root: AXUIElement, screen: Screen, display: UInt32?, resolver: Resolver
-    ) -> Sample {
+        _ list: AXUIElement, root: AXUIElement, screen: Screen, bounds: CGRect?, resolver: Resolver
+    ) -> Reading {
         var rows: [Tile] = []
         var unresolved: [Int: TileAttributes] = [:]
         var queue = children(list).map { ($0, 0) }
@@ -261,7 +243,10 @@ final class AXProbe {
                 let id = string(node, kAXIdentifierAttribute)
                 var attr = attributes(node, id: id)
                 if role == "AXSplitGroup" { attr.multiple = true }
-                let match = resolver.resolve(attr)
+                var match = resolver.resolve(attr)
+                if match.app != nil, attr.related.count == 1, !attr.multiple {
+                    match.windowTitle = attr.linkedTitle
+                }
                 if diagnostics && match.apps.isEmpty && ![.desktop, .add].contains(match.reason) {
                     let fields = [attr.title, attr.detail]
                     if fields.contains(where: { !resolver.labels.splits(of: $0).isEmpty }) {
@@ -296,64 +281,41 @@ final class AXProbe {
                 }
             }
         }
-        var result = Sample.classify(rows, screen: screen, display: display, frame: frame(list))
-        guard result.finding == .expanded else { return result }
-        defer {
-            if diagnostics {
-                // Dedicated fixture IDs only. Never record a real bundle identifier.
-                for tile in result.matched {
-                    if tile.match.apps.count == 2 { note("splitPair") }
-                    for app in tile.match.apps {
-                        switch app.bundle {
-                        case "local.spacebadges.test.a": note("fixture1")
-                        case "local.spacebadges.test.b": note("fixture2")
-                        default: break
-                        }
-                    }
-                }
-            }
-        }
-        guard !unresolved.isEmpty else { return result }
-        let catalog = FullScreenWindows(deadline: deadline).collect(resolver.apps)
-        if !catalog.complete { note("incompleteWindowLookup") }
-        if diagnostics { stats["fullWindows"] = catalog.windows.count }
-        for i in result.tiles.indices {
-            guard let attr = unresolved[result.tiles[i].id], result.tiles[i].match.reason != .noFrame else {
-                continue
-            }
-            result.tiles[i].match = resolver.resolveWithWindows(
-                attr, windows: catalog.windows, complete: catalog.complete)
-        }
-        return result
+        let row = Sample.classify(rows, screen: screen, display: screen.id, frame: bounds)
+        if failed || expired { return Reading(sample: Sample(finding: .timeout, display: screen.id)) }
+        return Reading(sample: row, unresolved: row.finding == .expanded ? unresolved : [:])
     }
 
     // Alternative during explicit diagnosis only. The hit must lead back to a Spaces list.
-    private func byPosition(_ root: AXUIElement, screen: Screen, resolver: () -> Resolver) -> Sample? {
-        guard screen.only else { return nil }
+    private func byPosition(_ root: AXUIElement, screen: Screen, resolver: () -> Resolver) -> Reading? {
+        let bounds = screen.axFrame
         for fraction in [0.04, 0.09, 0.15] where !expired {
             var hit: AXUIElement?
             guard
                 AXUIElementCopyElementAtPosition(
-                    root, Float(screen.primary.width / 2),
-                    Float(screen.primary.height * fraction), &hit) == .success
+                    root, Float(bounds.midX),
+                    Float(bounds.minY + bounds.height * fraction), &hit) == .success
             else { continue }
             for _ in 0..<7 {
                 guard let current = hit else { break }
                 if string(current, kAXIdentifierAttribute) == "mc.spaces.list" {
-                    var sample = inspect(
-                        current, root: root, screen: screen, display: nil, resolver: resolver())
-                    sample.viaPoint = true
-                    return sample
+                    let list = frame(current)
+                    if let list, !screen.inStrip(list) { return nil }
+                    var reading = inspect(
+                        current, root: root, screen: screen, bounds: list, resolver: resolver())
+                    reading.sample.viaPoint = true
+                    return reading
                 }
                 hit = asElement(read(current, kAXParentAttribute))
             }
         }
         return nil
     }
-    func sample(screen: Screen, hosts: [Int32], labels: Labels) -> Sample {
-        guard AXIsProcessTrusted() else { return Sample(finding: .denied) }
-        guard !hosts.isEmpty else { return Sample(finding: .noHost) }
-        var best = Sample(finding: .idle)
+    func survey(screens: [Screen], hosts: [Int32], labels: Labels) -> Survey {
+        guard AXIsProcessTrusted() else { return Survey(Sample(finding: .denied)) }
+        guard !hosts.isEmpty else { return Survey(Sample(finding: .noHost)) }
+        var best = [UInt32: Reading]()
+        var fallback: Finding = .idle
         var catalog: Resolver?
         func resolver() -> Resolver {
             if let catalog { return catalog }
@@ -370,7 +332,9 @@ final class AXProbe {
             return result
         }
         for (index, pid) in hosts.enumerated() {
+            failed = false
             let root = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(root, 0.035)
             note("host\(index+1)")
             var queue = children(root).map { ($0, 0, UInt32?.none, false) }
             var cursor = 0
@@ -387,14 +351,21 @@ final class AXProbe {
                 if isList {
                     note("AXList")
                     note("listDepth\(depth)")
+                    let bounds = frame(element)
+                    guard let screen = Screen.owner(of: bounds, display: parentID, among: screens) else {
+                        note("unassignedList")
+                        continue
+                    }
+                    guard best[screen.id]?.sample.finding != .expanded else { continue }
+                    failed = false
                     var found = inspect(
-                        element, root: root, screen: screen, display: parentID, resolver: resolver())
-                    found.host = index + 1
-                    if found.finding != .otherDisplay {
-                        best = found
+                        element, root: root, screen: screen, bounds: bounds, resolver: resolver())
+                    found.sample.host = index + 1
+                    best[screen.id] = found
+                    if best.count == screens.count && best.values.allSatisfy({ $0.sample.finding == .expanded })
+                    {
                         break
                     }
-                    if best.finding == .idle { best = found }
                     continue
                 }
                 guard depth < 7 else { continue }
@@ -402,26 +373,79 @@ final class AXProbe {
                 guard known || (depth > 0 && string(element, kAXRoleAttribute) == kAXGroupRole) else {
                     continue
                 }
-                if best.finding == .idle { best.finding = .noList }
+                if fallback == .idle { fallback = .noList }
                 if known { note(key) }
                 var display = parentID
                 if key == "mc.display" {
                     display = (read(element, "AXDisplayID") as? NSNumber)?.uint32Value
-                    if let display, display != screen.id { continue }
                 }
                 queue += children(element).map { ($0, depth + 1, display, inSpaces || key == "mc.spaces") }
             }
-            if diagnostics && best.finding != .expanded,
-                var hit = byPosition(root, screen: screen, resolver: resolver)
-            {
-                hit.host = index + 1
-                best = hit
+            if failed { fallback = .timeout }
+            if diagnostics {
+                for screen in screens where best[screen.id] == nil && !expired {
+                    failed = false
+                    if var hit = byPosition(root, screen: screen, resolver: resolver) {
+                        hit.sample.host = index + 1
+                        best[screen.id] = hit
+                    }
+                }
             }
-            if best.finding == .expanded { break }
+            if expired
+                || (best.count == screens.count && best.values.allSatisfy({ $0.sample.finding == .expanded }))
+            {
+                break
+            }
         }
-        if expired || failed { best = Sample(finding: .timeout) }
-        best.roleCounts = stats
-        return best
+
+        var rows = screens.map { screen in
+            best[screen.id]?.sample ?? Sample(finding: expired ? .timeout : fallback, display: screen.id)
+        }
+        var pending = [TileKey: TileAttributes]()
+        for row in rows where row.finding == .expanded {
+            for tile in row.tiles where tile.match.reason != .noFrame {
+                pending[TileKey(display: row.display, tile: tile.id)] = best[row.display]?.unresolved[tile.id]
+            }
+        }
+        // Read the catalog once, after all strips. A slow app cannot starve a second display.
+        if !pending.isEmpty, let catalog {
+            let windows = FullScreenWindows(deadline: deadline).collect(catalog.apps)
+            if !windows.complete { note("incompleteWindowLookup") }
+            if diagnostics {
+                stats["fullWindows"] = windows.windows.count
+                stats["fixtureWindows"] =
+                    windows.windows.filter { $0.owner.bundle == "local.spacebadges.test.a" }.count
+            }
+            let numbered = catalog.numberedGroups(pending, windows: windows.windows)
+            for i in rows.indices {
+                for j in rows[i].tiles.indices {
+                    let key = TileKey(display: rows[i].display, tile: rows[i].tiles[j].id)
+                    guard let attr = pending[key] else { continue }
+                    let match = catalog.resolveWithWindows(
+                        attr, windows: windows.windows, complete: windows.complete, titles: titles)
+                    if let group = numbered[key], match.reason == .noMatch {
+                        rows[i].tiles[j].match = group
+                    } else {
+                        rows[i].tiles[j].match = match
+                    }
+                }
+            }
+        }
+        if diagnostics {
+            for row in rows where row.finding == .expanded {
+                for tile in row.matched {
+                    if tile.match.apps.count == 2 { note("splitPair") }
+                    for app in tile.match.apps {
+                        switch app.bundle {
+                        case "local.spacebadges.test.a": note("fixture1")
+                        case "local.spacebadges.test.b": note("fixture2")
+                        default: break
+                        }
+                    }
+                }
+            }
+        }
+        return Survey(rows, roles: stats)
     }
     static func hostPIDs() -> [Int32] {
         providers.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }
