@@ -18,7 +18,7 @@ extension Resolver {
     // Dock can label two full-screen Spaces of the same app on a single
     // display with window titles, but use app names on different displays.
     // Require agreement of every field and a localized full-screen description.
-    private func fullTitle(_ tile: TileAttributes) -> String? {
+    func fullTitle(_ tile: TileAttributes) -> String? {
         guard !tile.add, !tile.multiple, !tile.tooManyWindows, tile.related.count <= 1 else { return nil }
         let fields = [tile.title, tile.detail].filter { !$0.isEmpty }
         guard let title = fields.compactMap({ labels.capture($0, formats: labels.fullscreen) }).first,

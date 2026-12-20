@@ -13,7 +13,7 @@ struct FullScreenWindows {
 
     typealias ReadAttribute = (AXUIElement, String, Float) -> (AXError, CFTypeRef?)
 
-    private static func query(_ element: AXUIElement, _ key: String, _ timeout: Float) -> (AXError, CFTypeRef?)
+    static func query(_ element: AXUIElement, _ key: String, _ timeout: Float) -> (AXError, CFTypeRef?)
     {
         AXUIElementSetMessagingTimeout(element, timeout)
         var value: CFTypeRef?

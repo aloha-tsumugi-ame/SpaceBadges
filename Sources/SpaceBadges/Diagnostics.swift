@@ -18,6 +18,7 @@ struct Diagnostic {
         let list: CGRect?
         let matched, unknown, displayed: Int
         var partialRead: Bool? = nil
+        var menuLookup: MenuLookup? = nil
     }
     struct Measurement: Codable {
         let screen: Int
@@ -57,7 +58,7 @@ struct Diagnostic {
             let simultaneous = samples.map { $0.displays.filter { $0.finding == .expanded }.count }.max() ?? 0
             var lines = ["同時に展開を検出　最大 \(simultaneous)画面"]
             let incomplete = samples.filter { ($0.roles["incompleteWindowLookup"] ?? 0) > 0 }.count
-            if incomplete > 0 { lines.append("ウインドウ一覧の取得が一部未完了　\(incomplete)回") }
+            if incomplete > 0 { lines.append("全画面共通のウインドウ一覧が一部未完了　\(incomplete)回") }
             for id in ids {
                 let records = observations.filter { $0.screen == id }
                 let open = records.filter { $0.finding == .expanded }
@@ -71,8 +72,37 @@ struct Diagnostic {
                         sample.rows.filter { $0.screen == id && $0.reason == .displayTitleGroup }.count
                     }.max() ?? 0
                 if grouped > 0 { lines.append("　同じ画面のウインドウ名で照合　最大\(grouped)枚") }
+                let menu = open.compactMap(\.menuLookup)
+                if !menu.isEmpty {
+                    let successes = menu.filter { $0 == .matched }.count
+                    let missing = menu.filter { $0 == .noGroup }.count
+                    let failed = menu.filter { $0 == .unavailable }.count
+                    let mismatch = menu.filter { $0 == .mismatch }.count
+                    let geometry = menu.filter { $0 == .geometryUnavailable }.count
+                    lines.append("　窓メニューで補完 \(successes)回　同じアプリの窓が2枚未満 \(missing)回")
+                    if geometry > 0 { lines.append("　窓の位置を取得できず \(geometry)回") }
+                    if failed + mismatch > 0 {
+                        lines.append("　窓メニュー取得不可 \(failed)回　照合不成立 \(mismatch)回")
+                    }
+                }
                 if unknown > 0 || suppressed > 0 {
                     lines.append("　未判定 最大\(unknown)枚　配置・アイコン取得不可 最大\(suppressed)枚")
+                }
+                if unknown > 0 {
+                    // Compare events, not independent maxima. A missing lookup is
+                    // different from a successful read returning zero windows.
+                    let misses = samples.filter { event in
+                        event.displays.contains {
+                            $0.screen == id && $0.finding == .expanded && $0.unknown > 0
+                        }
+                    }
+                    let partial = misses.filter { ($0.roles["incompleteWindowLookup"] ?? 0) > 0 }.count
+                    let lookups = misses.compactMap { $0.roles["fullWindows"] }
+                    let empty = lookups.filter { $0 == 0 }.count
+                    lines.append("　未判定あり \(misses.count)回　うち一覧未完了と同時 \(partial)回")
+                    if !lookups.isEmpty {
+                        lines.append("　未判定時の一覧照会 \(lookups.count)回　全画面の候補0件 \(empty)回")
+                    }
                 }
             }
             return lines
@@ -129,7 +159,7 @@ struct Diagnostic {
                     screen: screen, finding: sample.finding, list: sample.listFrame,
                     matched: sample.matched.count, unknown: sample.finding == .expanded ? sample.unknown : 0,
                     displayed: shown.filter { $0.display == sample.display }.count,
-                    partialRead: sample.partialRead ? true : nil))
+                    partialRead: sample.partialRead ? true : nil, menuLookup: sample.menuLookup))
             for tile in sample.tiles {
                 let aliases = tile.match.apps.compactMap { app -> Int? in
                     if ids[app.bundle] == nil { ids[app.bundle] = ids.count + 1 }

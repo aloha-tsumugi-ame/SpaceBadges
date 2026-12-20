@@ -42,7 +42,7 @@ struct TileAttributes {
 }
 enum Reason: String, Codable {
     case localizedFullscreen, exactName, exactBundle, linkedWindow, fullWindowTitle, numberedGroup,
-        displayTitleGroup
+        displayTitleGroup, windowMenuGroup
     case desktop, add, split, splitPair, conflicting, ambiguous, noMatch, unavailable, noFrame, noIcon,
         unsafeLayout
 }

@@ -4,7 +4,7 @@
 
 上部の「操作スペース」バーを展開すると、フルスクリーンのサムネイルにアイコンと名前が並びます。1枚ずつポインタを合わせる必要はありません。
 
-[**macOS 用 ZIP をダウンロード（v0.4.3）**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.3/SpaceBadges-v0.4.3-macOS-universal.zip) · [リリース情報](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.4.3) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.3/SpaceBadges-v0.4.3-macOS-universal.zip.sha256)
+[**macOS 用 ZIP をダウンロード（v0.4.4）**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.4/SpaceBadges-v0.4.4-macOS-universal.zip) · [リリース情報](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.4.4) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.4/SpaceBadges-v0.4.4-macOS-universal.zip.sha256)
 
 A macOS menu bar app that labels full-screen Spaces and Split View pairs across displays in Mission Control. [English quick start](docs/English.md)
 
@@ -114,6 +114,7 @@ v0.4.3 以降では **SpaceBadges → オンでも未許可のとき… → Find
 
 - [Accessibility API](https://developer.apple.com/documentation/applicationservices/axuielement_h) で上部の列とタイルの矩形を確認し、実行中のアプリ名や関連する全画面ウインドウと照合します。実アプリのアイコンをマウス操作が通過するパネルに描きます。
 - 名前で判定できない場合、全画面ウインドウのタイトル全体をメモリ内で照合することがあります。ウインドウ名は初期状態では表示せず、設定や診断ファイルにも記録しません。
+- v0.4.4 の検証版では、同じ画面で複数の全画面タイルに異なる作業名があり、通常の照合で識別できない場合、窓の位置・サイズ・所有元と候補アプリの「ウインドウ」メニューの項目名を照合します。メニューは操作せず、この方法で出すのはアプリ名とアイコンだけです。
 - 本体はオフラインで動作します。v0.4.3 以降は、許可を確認したときの署名条件のハッシュを1件だけアプリの設定に保存し、更新後の復旧案内に使います。許可の有無はその都度 macOS に確認します。画面収録、入力監視、フルディスクアクセスは不要です。スクリーンショットや操作履歴を収集しません。
 - 明示的に開始した実機診断だけが、最大30秒分の件数、相対時刻、矩形、匿名ID、判定理由などを `.local/` に書き出します。ZIP 版の保存先は展開した SpaceBadges フォルダと同じ階層にある `.local/` です。診断ファイルはモードごとに上書きします。生のアプリ名、ウインドウ名、URL は記録しません。
 
@@ -125,7 +126,7 @@ v0.4.3 以降では **SpaceBadges → オンでも未許可のとき… → Find
 
 ## 確認できた範囲と制約
 
-- v0.4.3 では、同じ画面にターミナルなどの全画面ウインドウが複数あり、アプリ名の代わりに作業名が出る場合の照合を改善しました。他のアプリの応答が遅れても、同じ画面のウインドウの位置と異なるタイトルがすべて一対一で一致すれば、アイコンとアプリ名を表示できます。タイトルや位置が曖昧な場合は表示を見送ります。3画面で同じアプリを2枚・3枚置いた条件は合成データで確認しています。[実機での確認方法](docs/Testing.md)
+- v0.4.3 で同じ画面に複数の全画面のターミナルを置いたとき、2枚とも表示されない報告があります。テスト用アプリでは、Mission Control の展開中に窓の一覧が正常終了しても空になる現象を確認しました。v0.4.4 の補完処理は日本語・英語の窓メニューに対応し、同名の窓、項目名の省略、所属が曖昧な場合には表示を見送ります。新しい照合処理で別アプリのメニューが読めるか、3画面の MacBook Pro で表示が回復するかは実機確認が残っています。[実機での確認方法](docs/Testing.md)
 
 - 複数画面は主画面の左右・上下への配置、1倍と2倍の混在、片方だけの折り畳み・応答遅延、画面構成変更を合成テストで検証しました。v0.4.1 では、3画面のいずれかで取得に失敗する状況を合成データで90回試しました。複数の物理ディスプレイでの同時表示は未確認です。
 - v0.3.0 で同じアプリを別々に全画面にしたときに2枚が未判定になったため、v0.4.0 では他のアプリが応答しない場合も期限内で照合を続けます。アプリ名や所有ウインドウを確定できないタイルには表示しません。

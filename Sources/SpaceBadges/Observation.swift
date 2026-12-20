@@ -17,6 +17,7 @@ struct Sample {
     var host = 0
     var viaPoint = false
     var partialRead = false
+    var menuLookup: MenuLookup?
     var listFrame: CGRect?
     var roleCounts: [String: Int] = [:]
     var matched: [Tile] { tiles.filter { !$0.match.apps.isEmpty && $0.rect != nil } }
@@ -510,8 +511,9 @@ final class AXProbe {
         }
         // Read the catalog once, after all strips. A slow app cannot starve a second display.
         if !pending.isEmpty, let catalog {
+            let repeated = catalog.repeatedLabels(pending)
             let windows = FullScreenWindows(deadline: deadline).collect(
-                catalog.apps, screens: screens, repeatedLabels: catalog.repeatedLabels(pending))
+                catalog.apps, screens: screens, repeatedLabels: repeated)
             if !windows.complete { note("incompleteWindowLookup") }
             if diagnostics {
                 stats["fullWindows"] = windows.windows.count
@@ -519,6 +521,19 @@ final class AXProbe {
                     windows.windows.filter { $0.owner.bundle == "local.spacebadges.test.a" }.count
             }
             catalog.resolveRows(&rows, pending: pending, windows: windows, titles: titles)
+            if !repeated.isEmpty && !expired {
+                let menu = WindowMenu(deadline: min(deadline, ProcessInfo.processInfo.systemUptime + 0.035))
+                catalog.resolveWindowMenus(
+                    &rows, pending: pending, windows: windows,
+                    counts: {
+                        guard let records = CGWindowListCopyWindowInfo(
+                            [.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+                        else { return nil }
+                        return WindowMenu.counts(
+                            records, screens: screens, pids: Set(catalog.apps.map(\.pid)))
+                    },
+                    titles: { menu.titles(pid: $0, sought: $1) })
+            }
         }
         if diagnostics {
             for row in rows where row.finding == .expanded {
