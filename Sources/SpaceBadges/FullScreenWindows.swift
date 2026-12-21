@@ -6,6 +6,12 @@ import Foundation
 struct WindowCatalog {
     var windows: [FullScreenWindow] = []
     var complete = true
+    // Transient PID keys never leave this observation.
+    var lookup: [pid_t: WindowLookup] = [:]
+}
+
+enum WindowLookup: String, Codable {
+    case empty, notFullScreen, missingAttribute, incomplete, available
 }
 
 struct FullScreenWindows {
@@ -75,7 +81,15 @@ struct FullScreenWindows {
                 full.append(element)
                 result.windows.append(FullScreenWindow(owner: candidate.app, title: title))
             }
-            if failed { result.complete = false }
+            if failed {
+                result.complete = false
+            } else if windows.isEmpty {
+                result.lookup[candidate.pid] = .empty
+            } else if !full.isEmpty {
+                result.lookup[candidate.pid] = .available
+            } else {
+                result.lookup[candidate.pid] = ownerComplete ? .notFullScreen : .missingAttribute
+            }
             guard !failed, ownerComplete, full.count >= 2, !repeatedLabels.isEmpty else { continue }
             let indices = first..<result.windows.count
             let names = Set(result.windows[indices].map(\.title))

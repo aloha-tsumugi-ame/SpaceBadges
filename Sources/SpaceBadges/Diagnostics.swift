@@ -19,6 +19,9 @@ struct Diagnostic {
         let matched, unknown, displayed: Int
         var partialRead: Bool? = nil
         var menuLookup: MenuLookup? = nil
+        var groupLookups: [WindowLookup]? = nil
+        var missingPanels: Int? = nil
+        var recreatedPanels: Int? = nil
     }
     struct Measurement: Codable {
         let screen: Int
@@ -67,6 +70,11 @@ struct Diagnostic {
                 let unknown = open.map(\.unknown).max() ?? 0
                 let suppressed = open.map { $0.matched - $0.displayed }.max() ?? 0
                 lines.append("画面\(id)　展開 \(open.count)回　表示指示 最大\(shown)枚　取得中断 \(timeouts)回")
+                let checks = open.compactMap(\.missingPanels)
+                if !checks.isEmpty {
+                    let retries = open.compactMap(\.recreatedPanels).reduce(0, +)
+                    lines.append("　パネル確認 \(checks.count)回　表示一覧に不在 最大\(checks.max() ?? 0)枚　再作成 延べ\(retries)枚")
+                }
                 let grouped =
                     samples.map { sample in
                         sample.rows.filter { $0.screen == id && $0.reason == .displayTitleGroup }.count
@@ -84,6 +92,12 @@ struct Diagnostic {
                     if failed + mismatch > 0 {
                         lines.append("　窓メニュー取得不可 \(failed)回　照合不成立 \(mismatch)回")
                     }
+                }
+                let groups = open.flatMap { $0.groupLookups ?? [] }
+                if !groups.isEmpty {
+                    let counts = Dictionary(grouping: groups, by: { $0 }).mapValues(\.count)
+                    lines.append("　窓メニュー対象のアプリ延べ\(groups.count)件　一覧が空 \(counts[.empty, default: 0])件　全画面なし \(counts[.notFullScreen, default: 0])件")
+                    lines.append("　属性不足 \(counts[.missingAttribute, default: 0])件　照会未完了 \(counts[.incomplete, default: 0])件　候補あり \(counts[.available, default: 0])件")
                 }
                 if unknown > 0 || suppressed > 0 {
                     lines.append("　未判定 最大\(unknown)枚　配置・アイコン取得不可 最大\(suppressed)枚")
@@ -143,7 +157,7 @@ struct Diagnostic {
 
     mutating func record(
         _ survey: Survey, at time: TimeInterval, offTiles: Bool, plans: [Badge],
-        shown: Set<TileKey>, pool: Int, query: Double, command: Double
+        shown: Set<TileKey>, pool: Int, query: Double, command: Double, panelCheck: PanelCheck? = nil
     ) {
         guard active(time) && events.count < 400 else { return }
         let count = survey.matched.count
@@ -154,12 +168,18 @@ struct Diagnostic {
         for sample in survey.rows {
             if screens[sample.display] == nil { screens[sample.display] = screens.count + 1 }
             guard let screen = screens[sample.display] else { continue }
+            let checked = panelCheck.flatMap { check in
+                check.checked.contains { $0.display == sample.display } ? check : nil
+            }
             displays.append(
                 Display(
                     screen: screen, finding: sample.finding, list: sample.listFrame,
                     matched: sample.matched.count, unknown: sample.finding == .expanded ? sample.unknown : 0,
                     displayed: shown.filter { $0.display == sample.display }.count,
-                    partialRead: sample.partialRead ? true : nil, menuLookup: sample.menuLookup))
+                    partialRead: sample.partialRead ? true : nil, menuLookup: sample.menuLookup,
+                    groupLookups: sample.groupLookups,
+                    missingPanels: checked.map { $0.missing.filter { $0.display == sample.display }.count },
+                    recreatedPanels: checked.map { $0.retry.filter { $0.display == sample.display }.count }))
             for tile in sample.tiles {
                 let aliases = tile.match.apps.compactMap { app -> Int? in
                     if ids[app.bundle] == nil { ids[app.bundle] = ids.count + 1 }

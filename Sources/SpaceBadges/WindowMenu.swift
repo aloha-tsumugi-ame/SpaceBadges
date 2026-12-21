@@ -3,12 +3,21 @@ import Foundation
 
 // AXWindows can succeed with an empty list for an app on inactive Spaces.
 // WindowServer rectangles narrow the search. They never identify a tile by themselves.
-struct WindowMenu {
+final class WindowMenu {
     struct Owner: Hashable {
         let display: UInt32
         let pid: pid_t
     }
-    let deadline: TimeInterval
+    private let deadline: TimeInterval
+    private let now: () -> TimeInterval
+    // One reader per pass. WindowServer enumeration precedes the first AX read
+    // and must not consume the 35 ms shared by all menus.
+    private lazy var stop = min(deadline, now() + 0.035)
+
+    init(deadline: TimeInterval, now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.deadline = deadline
+        self.now = now
+    }
 
     static func counts(
         _ records: [[String: Any]], screens: [Screen], pids: Set<pid_t>
@@ -36,7 +45,7 @@ struct WindowMenu {
         pid: pid_t, sought: Set<String>, query: FullScreenWindows.ReadAttribute = FullScreenWindows.query
     ) -> [String]? {
         func read(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
-            let left = deadline - ProcessInfo.processInfo.systemUptime
+            let left = stop - now()
             var owner: pid_t = 0
             guard left > 0.001, AXUIElementGetPid(element, &owner) == .success, owner == pid else {
                 return nil
@@ -122,6 +131,7 @@ extension Resolver {
                 rows[i].menuLookup = .noGroup
                 continue
             }
+            rows[i].groupLookups = eligible.keys.map { windows.lookup[$0.pid] ?? .incomplete }
             var claims = [String: [pid_t]]()
             for owner in eligible.keys {
                 let pid = owner.pid

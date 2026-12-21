@@ -181,7 +181,8 @@ extension Agent {
         presented = shown.count
         diagnostic?.record(
             sample, at: issued, offTiles: offTiles, plans: plans, shown: shown,
-            pool: renderer.allocated, query: detected - start, command: issued - detected)
+            pool: renderer.allocated, query: detected - start, command: issued - detected,
+            panelCheck: renderer.panelCheck)
         updateMenu()
         let fast = diagnostic != nil || [.expanded, .collapsed, .noList, .noRows].contains(sample.finding)
         let period = fast ? 0.10 : 0.32

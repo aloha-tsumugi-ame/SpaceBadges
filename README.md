@@ -4,7 +4,7 @@
 
 上部の「操作スペース」バーを展開すると、フルスクリーンのサムネイルにアイコンと名前が並びます。1枚ずつポインタを合わせる必要はありません。
 
-[**macOS 用 ZIP をダウンロード（v0.4.4）**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.4/SpaceBadges-v0.4.4-macOS-universal.zip) · [リリース情報](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.4.4) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.4/SpaceBadges-v0.4.4-macOS-universal.zip.sha256)
+[**macOS 用 ZIP をダウンロード（v0.4.5）**](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.5/SpaceBadges-v0.4.5-macOS-universal.zip) · [リリース情報](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/tag/v0.4.5) · [SHA-256](https://github.com/aloha-tsumugi-ame/SpaceBadges/releases/download/v0.4.5/SpaceBadges-v0.4.5-macOS-universal.zip.sha256)
 
 A macOS menu bar app that labels full-screen Spaces and Split View pairs across displays in Mission Control. [English quick start](docs/English.md)
 
@@ -26,6 +26,8 @@ A macOS menu bar app that labels full-screen Spaces and Split View pairs across 
 > アドホック署名で、Developer ID 署名と Apple の公証はありません。macOS や組織の設定で起動が制限される場合があります。業務用 Mac では組織の管理ルールに従ってください。[Apple の案内](https://support.apple.com/ja-jp/102445)
 
 ## ディスプレイと表示の設定
+
+v0.4.5 では、表示指示が続くバッジが macOS の表示中一覧から2回連続で消えた場合、そのパネルを1回だけ作り直します。3画面環境で開閉時だけバッジが見える現象への対策です。修正後の実機確認は残っています。
 
 **SpaceBadges** を開くと先頭にバージョンと接続画面数が出ます。画面数に2台までという制限はありません。複数のディスプレイを接続すると、各画面の上部に展開されたサムネイルを自動で調べます。表示先を選ぶ操作は不要です。片方の一覧が閉じたり折り畳まれたりすると、その画面のバッジだけが消えます。画面の配置や倍率が変わると配置を計算し直します。
 
@@ -114,7 +116,7 @@ v0.4.3 以降では **SpaceBadges → オンでも未許可のとき… → Find
 
 - [Accessibility API](https://developer.apple.com/documentation/applicationservices/axuielement_h) で上部の列とタイルの矩形を確認し、実行中のアプリ名や関連する全画面ウインドウと照合します。実アプリのアイコンをマウス操作が通過するパネルに描きます。
 - 名前で判定できない場合、全画面ウインドウのタイトル全体をメモリ内で照合することがあります。ウインドウ名は初期状態では表示せず、設定や診断ファイルにも記録しません。
-- v0.4.4 の検証版では、同じ画面で複数の全画面タイルに異なる作業名があり、通常の照合で識別できない場合、窓の位置・サイズ・所有元と候補アプリの「ウインドウ」メニューの項目名を照合します。メニューは操作せず、この方法で出すのはアプリ名とアイコンだけです。
+- v0.4.4 以降は、同じ画面で複数の全画面タイルに異なる作業名があり、通常の照合で識別できない場合、窓の位置・サイズ・所有元と候補アプリの「ウインドウ」メニューの項目名を照合します。メニューは操作せず、この方法で出すのはアプリ名とアイコンだけです。
 - 本体はオフラインで動作します。v0.4.3 以降は、許可を確認したときの署名条件のハッシュを1件だけアプリの設定に保存し、更新後の復旧案内に使います。許可の有無はその都度 macOS に確認します。画面収録、入力監視、フルディスクアクセスは不要です。スクリーンショットや操作履歴を収集しません。
 - 明示的に開始した実機診断だけが、最大30秒分の件数、相対時刻、矩形、匿名ID、判定理由などを `.local/` に書き出します。ZIP 版の保存先は展開した SpaceBadges フォルダと同じ階層にある `.local/` です。診断ファイルはモードごとに上書きします。生のアプリ名、ウインドウ名、URL は記録しません。
 

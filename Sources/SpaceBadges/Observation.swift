@@ -18,6 +18,7 @@ struct Sample {
     var viaPoint = false
     var partialRead = false
     var menuLookup: MenuLookup?
+    var groupLookups: [WindowLookup]?
     var listFrame: CGRect?
     var roleCounts: [String: Int] = [:]
     var matched: [Tile] { tiles.filter { !$0.match.apps.isEmpty && $0.rect != nil } }
@@ -522,7 +523,7 @@ final class AXProbe {
             }
             catalog.resolveRows(&rows, pending: pending, windows: windows, titles: titles)
             if !repeated.isEmpty && !expired {
-                let menu = WindowMenu(deadline: min(deadline, ProcessInfo.processInfo.systemUptime + 0.035))
+                let menu = WindowMenu(deadline: deadline)
                 catalog.resolveWindowMenus(
                     &rows, pending: pending, windows: windows,
                     counts: {

@@ -114,14 +114,54 @@ struct PanelSlots {
     }
 }
 
+// AppKit visibility can outlive the panel's membership in the on-screen list.
+// Only retry a continuously requested tile, once per appearance.
+struct PanelCheck {
+    let checked: Set<TileKey>
+    let missing: Set<TileKey>
+    let retry: Set<TileKey>
+}
+
+struct PanelRecovery {
+    private var previous = Set<TileKey>()
+    private var missed = Set<TileKey>()
+    private var retried = Set<TileKey>()
+    private var next: TimeInterval = 0
+
+    mutating func check(
+        _ requested: Set<TileKey>, now: TimeInterval, onScreen: () -> Set<TileKey>?
+    ) -> PanelCheck? {
+        missed.formIntersection(requested)
+        retried.formIntersection(requested)
+        if previous.isEmpty { next = now + 0.35 }
+        let stable = previous.intersection(requested)
+        previous = requested
+        guard !stable.isEmpty, now >= next else { return nil }
+        next = now + 0.30
+        guard let visible = onScreen() else {
+            missed.removeAll()
+            return nil
+        }
+        let missing = stable.subtracting(visible)
+        let retry = missing.intersection(missed).subtracting(retried)
+        retried.formUnion(retry)
+        missed = missing
+        return PanelCheck(checked: stable, missing: missing, retry: retry)
+    }
+}
+
 @MainActor
 final class Renderer {
+    private var recovery = PanelRecovery()
+    private(set) var panelCheck: PanelCheck?
     private var pool: [Overlay] = []
     private var slots = PanelSlots()
     private var icons: [AppIdentity: NSImage] = [:]
     var allocated: Int { pool.count }
     var visible: Int { pool.filter(\.isVisible).count }
     func hide() {
+        recovery = PanelRecovery()
+        panelCheck = nil
         for panel in pool { panel.dismiss() }
     }
     func reset() {
@@ -150,6 +190,21 @@ final class Renderer {
             ready[badge.key] = (badge, resolved)
         }
         let displayed = Set(ready.keys)
+        panelCheck = recovery.check(displayed, now: ProcessInfo.processInfo.systemUptime) {
+            guard let numbers = NSWindow.windowNumbers(options: []) else { return nil }
+            let ids = Set(numbers.map(\.intValue))
+            return Set(slots.active.compactMap { key, index in
+                ids.contains(pool[index].windowNumber) ? key : nil
+            })
+        }
+        if let panelCheck {
+            for key in panelCheck.retry {
+                guard let index = slots.active[key] else { continue }
+                pool[index].dismiss()
+                pool[index].close()
+                pool[index] = Overlay()
+            }
+        }
         slots.assign(displayed)
         while pool.count < slots.count { pool.append(Overlay()) }
         let occupied = Set(slots.active.values)

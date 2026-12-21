@@ -25,6 +25,62 @@ final class WindowLookupTests: XCTestCase {
         return (Sample(finding: .expanded, tiles: tiles, display: display), fields)
     }
 
+    func testMenuBudgetStartsAfterGeometryAndIsSharedAcrossOwners() {
+        var now = 0.0
+        let menu = WindowMenu(deadline: 1, now: { now })
+        let shortPass = WindowMenu(deadline: 0.052, now: { now })
+        var reads = 0
+        let query: FullScreenWindows.ReadAttribute = { _, _, _ in
+            reads += 1
+            return (.cannotComplete, nil)
+        }
+        now = 0.050 // WindowServer took longer than the menu budget.
+        _ = menu.titles(pid: 11, sought: Set(names), query: query)
+        XCTAssertEqual(reads, 1)
+        now = 0.060
+        _ = shortPass.titles(pid: 11, sought: Set(names), query: query)
+        XCTAssertEqual(reads, 1)
+        now = 0.086
+        _ = menu.titles(pid: 12, sought: Set(names), query: query)
+        XCTAssertEqual(reads, 1)
+    }
+
+    func testMenuGroupDiagnosticsDistinguishEmptyAndFilteredWindows() throws {
+        let (row, fields) = page(1, names: names)
+        var log = Diagnostic(mode: .all, start: 0)
+        let cases: [WindowLookup] = [.empty, .notFullScreen, .missingAttribute, .incomplete, .available]
+        for (index, expected) in cases.enumerated() {
+            let result = FullScreenWindows(deadline: ProcessInfo.processInfo.systemUptime + 1).collect(
+                resolver.apps.filter { $0.app == terminal }, screens: [], repeatedLabels: resolver.repeatedLabels(fields)
+            ) { element, key, _ in
+                switch key {
+                case kAXWindowsAttribute:
+                    if expected == .incomplete { return (.cannotComplete, nil) }
+                    return (.success, (expected == .empty ? [] : [element]) as CFArray)
+                case "AXFullScreen":
+                    return (.success, expected == .notFullScreen ? kCFBooleanFalse : kCFBooleanTrue)
+                case kAXTitleAttribute:
+                    if expected == .missingAttribute { return (.noValue, nil) }
+                    return (.success, self.names[0] as NSString)
+                default: return (.attributeUnsupported, nil)
+                }
+            }
+            var rows = [row]
+            resolver.resolveWindowMenus(
+                &rows, pending: fields, windows: result,
+                counts: { [WindowMenu.Owner(display: 1, pid: 11): 2] }, titles: { _, _ in self.names })
+            XCTAssertEqual(rows[0].groupLookups, [expected])
+            XCTAssertEqual(rows[0].matched.count, 2)
+            log.record(rows[0], at: Double(index), offTiles: true, plans: [], shown: [], pool: 0, query: 0, command: 0)
+        }
+        let report = log.report(now: 6)
+        XCTAssertTrue(report.displaySummary.contains { $0.contains("延べ5件　一覧が空 1件　全画面なし 1件") })
+        XCTAssertTrue(report.displaySummary.contains { $0.contains("属性不足 1件　照会未完了 1件　候補あり 1件") })
+        let json = String(decoding: try JSONEncoder().encode(report), as: UTF8.self)
+        XCTAssertFalse(json.contains("zsh"))
+        XCTAssertFalse(json.contains(terminal.bundle))
+    }
+
     func testSuccessfulEmptyArrayHasNoFullScreenEvidence() {
         let (row, fields) = page(1, names: names)
         let result = FullScreenWindows(deadline: ProcessInfo.processInfo.systemUptime + 1).collect(

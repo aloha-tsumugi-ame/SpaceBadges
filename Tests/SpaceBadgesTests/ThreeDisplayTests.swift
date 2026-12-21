@@ -201,3 +201,29 @@ final class ThreeDisplayTests: XCTestCase {
         XCTAssertTrue(resolver.numberedGroups(fields, windows: windows).isEmpty)
     }
 }
+
+extension ThreeDisplayTests {
+    func testRecoverOnlyPersistentlyMissingPanelsOnOneDisplay() {
+        var recovery = PanelRecovery()
+        let keys = Set(screens.map { TileKey(display: $0.id, tile: 1) })
+        let right = TileKey(display: screens[2].id, tile: 1)
+        let others = keys.subtracting([right])
+        XCTAssertNil(recovery.check(keys, now: 0) { XCTFail("Opening"); return [] })
+        XCTAssertNil(recovery.check(keys, now: 0.2) { XCTFail("Opening"); return [] })
+        XCTAssertEqual(recovery.check(keys, now: 0.4) { others }?.retry, [])
+        XCTAssertNil(recovery.check(keys, now: 0.8) { nil })
+        XCTAssertEqual(recovery.check(keys, now: 1.2) { others }?.retry, [])
+        let check = recovery.check(keys, now: 1.6) { others }
+        XCTAssertEqual(check?.retry, [right])
+        XCTAssertEqual(recovery.check(keys, now: 2) { others }?.retry, [])
+        XCTAssertEqual(recovery.check(others, now: 2.4) { others }?.missing, [])
+        XCTAssertNil(recovery.check([], now: 2.8) { XCTFail("Closed"); return [] })
+
+        var log = Diagnostic(mode: .all, start: 0)
+        log.record(Survey(screens.map { read($0) }), at: 1.6, offTiles: true, plans: [], shown: keys,
+            pool: 3, query: 0, command: 0, panelCheck: check)
+        let report = log.report(now: 2)
+        XCTAssertEqual(report.samples.first?.displays.map(\.missingPanels), [0, 0, 1])
+        XCTAssertEqual(report.samples.first?.displays.map(\.recreatedPanels), [0, 0, 1])
+    }
+}
