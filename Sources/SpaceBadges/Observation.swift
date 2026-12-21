@@ -18,6 +18,7 @@ struct Sample {
     var viaPoint = false
     var partialRead = false
     var menuLookup: MenuLookup?
+    var menuEvidence: MenuEvidence?
     var groupLookups: [WindowLookup]?
     var listFrame: CGRect?
     var roleCounts: [String: Int] = [:]

@@ -112,7 +112,7 @@ extension Resolver {
         let displays = rows.indices.filter { i in
             let row = rows[i]
             return row.finding == .expanded && !row.partialRead
-                && (target[row.display]?.count ?? 0) >= 2
+                && (target[row.display]?.values.reduce(0) { $0 + $1.count } ?? 0) >= 2
                 && row.tiles.contains { $0.match.reason == .noMatch }
         }
         guard !displays.isEmpty else { return }
@@ -146,31 +146,50 @@ extension Resolver {
                 rows[i].menuLookup = .unavailable
                 continue
             }
+            if eligible.count == 1, let count = eligible.values.first {
+                rows[i].menuEvidence = MenuEvidence(
+                    windows: count, tiles: labels.values.reduce(0) { $0 + $1.count },
+                    matches: labels.reduce(0) { total, pair in
+                        total + min(pair.value.count, claims[pair.key]?.count ?? 0)
+                    })
+            }
             rows[i].menuLookup = .mismatch
             for (owner, count) in eligible {
                 let pid = owner.pid
                 let hits = claims.filter { $0.value.contains(pid) }
-                guard hits.count == count, hits.values.allSatisfy({ $0 == [pid] }),
-                    let app = apps.first(where: { $0.pid == pid })?.app,
+                guard let app = apps.first(where: { $0.pid == pid })?.app,
                     apps.filter({ $0.app == app }).count == 1, candidates(app.name) == [app]
                 else { continue }
+                // Compare occurrences, not just distinct strings. Two equal
+                // titles can establish an app but never a particular window.
                 var verified = [Int]()
-                for title in hits.keys {
-                    guard let indices = labels[title], indices.count == 1, let j = indices.first,
-                        let tile = pending[TileKey(display: display, tile: rows[i].tiles[j].id)],
-                        tile.related.allSatisfy({ $0 == pid }),
-                        !apps.contains(where: { $0.app != app && $0.app.bundle == tile.identifier }),
+                for (title, owners) in hits {
+                    guard let indices = labels[title], indices.count == owners.count,
+                        owners.allSatisfy({ $0 == pid }),
                         !windows.windows.contains(where: { $0.title == title && $0.owner != app }),
-                        !target.contains(where: { $0.key != display && $0.value[title] != nil })
-                    else { break }
-                    let previous = rows[i].tiles[j].match
-                    guard
-                        previous.reason == .noMatch
-                            || (previous.reason == .fullWindowTitle && previous.app == app)
-                    else { break }
-                    verified.append(j)
+                        !target.contains(where: { $0.key != display && $0.value[title] != nil }),
+                        indices.allSatisfy({ j in
+                            let item = rows[i].tiles[j]
+                            guard let tile = pending[TileKey(display: display, tile: item.id)],
+                                tile.related.allSatisfy({ $0 == pid }),
+                                !apps.contains(where: { $0.app != app && $0.app.bundle == tile.identifier })
+                            else { return false }
+                            return item.match.reason == .noMatch
+                                || (item.match.reason == .fullWindowTitle && item.match.app == app)
+                        })
+                    else {
+                        verified.removeAll()
+                        break
+                    }
+                    verified.append(contentsOf: indices)
                 }
-                guard verified.count == count else { continue }
+                // Terminal can expose more large WindowServer records than
+                // Spaces (observed 7 for 2). Accept a surplus only if the
+                // entire unresolved row is accounted for by one Terminal menu.
+                let coveredByTerminal = app.bundle == "com.apple.Terminal"
+                    && eligible.count == 1 && verified.count >= 2 && verified.count < count
+                    && verified.filter { rows[i].tiles[$0].match.reason == .noMatch }.count == rows[i].unknown
+                guard verified.count == count || coveredByTerminal else { continue }
                 for j in verified where rows[i].tiles[j].match.reason == .noMatch {
                     rows[i].tiles[j].match = Match(.windowMenuGroup, app)
                     rows[i].menuLookup = .matched
@@ -178,6 +197,11 @@ extension Resolver {
             }
         }
     }
+}
+
+// Counts from the same pass. No window names, process or display IDs.
+struct MenuEvidence: Codable {
+    let windows, tiles, matches: Int
 }
 
 enum MenuLookup: String, Codable {

@@ -33,10 +33,14 @@ extension Resolver {
 
     func repeatedLabels(_ fields: [TileKey: TileAttributes]) -> [UInt32: Set<String>] {
         var titles = [UInt32: Set<String>]()
+        var counts = [UInt32: Int]()
         for (key, tile) in fields {
-            if let name = fullTitle(tile) { titles[key.display, default: []].insert(name) }
+            guard let name = fullTitle(tile) else { continue }
+            titles[key.display, default: []].insert(name)
+            counts[key.display, default: 0] += 1
         }
-        return titles.filter { $0.value.count >= 2 }
+        // The menu can establish a common app even for identical window titles.
+        return titles.filter { counts[$0.key, default: 0] >= 2 }
     }
 
     // This path never uses a lone title from an incomplete catalog. On the

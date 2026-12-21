@@ -19,6 +19,7 @@ struct Diagnostic {
         let matched, unknown, displayed: Int
         var partialRead: Bool? = nil
         var menuLookup: MenuLookup? = nil
+        var menuEvidence: MenuEvidence? = nil
         var groupLookups: [WindowLookup]? = nil
         var missingPanels: Int? = nil
         var recreatedPanels: Int? = nil
@@ -60,6 +61,9 @@ struct Diagnostic {
             guard !ids.isEmpty else { return [] }
             let simultaneous = samples.map { $0.displays.filter { $0.finding == .expanded }.count }.max() ?? 0
             var lines = ["同時に展開を検出　最大 \(simultaneous)画面"]
+            if simultaneous == 0 {
+                lines.append("診断中に Control＋↑ を押し、画面上端でサムネイルを展開してください")
+            }
             let incomplete = samples.filter { ($0.roles["incompleteWindowLookup"] ?? 0) > 0 }.count
             if incomplete > 0 { lines.append("全画面共通のウインドウ一覧が一部未完了　\(incomplete)回") }
             for id in ids {
@@ -88,6 +92,9 @@ struct Diagnostic {
                     let mismatch = menu.filter { $0 == .mismatch }.count
                     let geometry = menu.filter { $0 == .geometryUnavailable }.count
                     lines.append("　窓メニューで補完 \(successes)回　同じアプリの窓が2枚未満 \(missing)回")
+                    if let last = open.compactMap(\.menuEvidence).last {
+                        lines.append("　直近の単独候補　窓 \(last.windows)件　タイル \(last.tiles)枚　メニュー名一致 \(last.matches)枚")
+                    }
                     if geometry > 0 { lines.append("　窓の位置を取得できず \(geometry)回") }
                     if failed + mismatch > 0 {
                         lines.append("　窓メニュー取得不可 \(failed)回　照合不成立 \(mismatch)回")
@@ -177,7 +184,7 @@ struct Diagnostic {
                     matched: sample.matched.count, unknown: sample.finding == .expanded ? sample.unknown : 0,
                     displayed: shown.filter { $0.display == sample.display }.count,
                     partialRead: sample.partialRead ? true : nil, menuLookup: sample.menuLookup,
-                    groupLookups: sample.groupLookups,
+                    menuEvidence: sample.menuEvidence, groupLookups: sample.groupLookups,
                     missingPanels: checked.map { $0.missing.filter { $0.display == sample.display }.count },
                     recreatedPanels: checked.map { $0.retry.filter { $0.display == sample.display }.count }))
             for tile in sample.tiles {
@@ -221,7 +228,18 @@ struct Diagnostic {
             peakMatched: peak, peakNoHoverApps: separate,
             showMedianMS: median("show"), hideMedianMS: median("hide"), samples: events)
     }
-    static func write(_ report: Report, to directory: URL) throws {
+    static func save(_ report: Report, to directory: URL, fallback: URL?) throws -> URL {
+        do {
+            try write(report, to: directory)
+            return directory
+        } catch {
+            guard let fallback else { throw error }
+            try write(report, to: fallback)
+            return fallback
+        }
+    }
+
+    private static func write(_ report: Report, to directory: URL) throws {
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])

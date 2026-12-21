@@ -53,3 +53,26 @@ final class DiagnosticsTests: XCTestCase {
         }
     }
 }
+
+extension DiagnosticsTests {
+    func testUnwritableReportFolderUsesPrivateFallback() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let blocked = root.appendingPathComponent("file")
+        try Data().write(to: blocked)
+        let fallback = root.appendingPathComponent("support")
+        let report = Diagnostic(mode: .all, start: 0).report(now: 30)
+        let saved = try Diagnostic.save(report, to: blocked, fallback: fallback)
+        XCTAssertEqual(saved, fallback)
+        let url = saved.appendingPathComponent("diagnosis-all.json")
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        XCTAssertEqual(attrs[.posixPermissions] as? Int, 0o600)
+        let data = try Data(contentsOf: url)
+        let decoded = try JSONDecoder().decode(Diagnostic.Report.self, from: data)
+        XCTAssertEqual(decoded.durationMS, 30000)
+        let primary = root.appendingPathComponent("primary")
+        let normal = try Diagnostic.save(report, to: primary, fallback: fallback)
+        XCTAssertEqual(normal, primary)
+    }
+}

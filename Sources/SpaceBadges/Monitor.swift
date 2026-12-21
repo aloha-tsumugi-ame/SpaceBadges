@@ -83,7 +83,14 @@ extension Agent {
             DispatchQueue.main.async { self.exitApp() }
             return
         }
-        do { try Diagnostic.write(report, to: Self.local) } catch { summary += " ・ 保存失敗" }
+        do {
+            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+                .first?.appendingPathComponent("SpaceBadges", isDirectory: true)
+            let saved = try Diagnostic.save(report, to: Self.local, fallback: support)
+            if saved != Self.local { summary += " ・ Application Support に保存" }
+        } catch {
+            summary += " ・ 保存失敗"
+        }
         updateMenu()
     }
     func tick() {

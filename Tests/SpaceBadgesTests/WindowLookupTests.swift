@@ -174,7 +174,7 @@ extension WindowLookupTests {
         let a = WindowMenu.Owner(display: 1, pid: 11)
         let b = WindowMenu.Owner(display: 2, pid: 11)
         let c = WindowMenu.Owner(display: 1, pid: 12)
-        for sizes in [[a: 1, b: 1], [b: 2], [a: 3], [a: 2, c: 2], [:]] {
+        for sizes in [[a: 1, b: 1], [b: 2], [a: 2, c: 2], [:]] {
             XCTAssertEqual(probe(records: sizes, results: names).unknown, 2)
         }
         let duplicate = probe(labels: names + [names[0]], results: names)
@@ -311,6 +311,95 @@ extension WindowLookupTests {
                     XCTFail("Unnecessary menu lookup")
                     return nil
                 })
+        }
+    }
+}
+
+extension WindowLookupTests {
+    func testRepeatedMenuTitlesProveOnlyTheCommonOwner() {
+        let owner = WindowMenu.Owner(display: 1, pid: 11)
+        for count in [2, 3, 7] {
+            let repeated = Array(repeating: names[0], count: count)
+            let fields = page(1, names: repeated).1
+            XCTAssertEqual(resolver.repeatedLabels(fields)[1], Set([names[0]]))
+            let matched = probe(records: [owner: count], labels: repeated, results: repeated)
+            XCTAssertEqual(matched.matched.count, count)
+            XCTAssertTrue(matched.tiles.allSatisfy {
+                $0.match.app == terminal && $0.match.windowTitle == nil && $0.match.reason == .windowMenuGroup
+            })
+            for incomplete in [Array(repeated.dropLast()), repeated + [names[0]]] {
+                XCTAssertEqual(probe(records: [owner: count], labels: repeated, results: incomplete).unknown, count)
+            }
+            let conflict = probe(records: [owner: count], labels: repeated, results: repeated) {
+                $0[TileKey(display: 1, tile: count - 1)]?.related = [12]
+            }
+            XCTAssertEqual(conflict.unknown, count)
+        }
+        let mixed = names + [names[0]]
+        XCTAssertEqual(probe(records: [owner: 3], labels: mixed, results: mixed.reversed()).matched.count, 3)
+        XCTAssertEqual(probe(records: [owner: 3], labels: mixed, results: names + [names[1]]).unknown, 3)
+    }
+}
+
+extension WindowLookupTests {
+    func testTwoTerminalSpacesWithSevenWindowServerRecords() {
+        let owner = WindowMenu.Owner(display: 1, pid: 11)
+        let otherOwner = WindowMenu.Owner(display: 1, pid: 12)
+        let sizes = [owner: 7]
+        let row = probe(records: sizes, results: names.reversed())
+        XCTAssertEqual(row.matched.map(\.match.app), [terminal, terminal])
+        XCTAssertEqual(row.menuLookup, .matched)
+        XCTAssertEqual(row.menuEvidence?.windows, 7)
+        XCTAssertEqual(row.menuEvidence?.tiles, 2)
+        XCTAssertEqual(row.menuEvidence?.matches, 2)
+        XCTAssertEqual(probe(records: sizes, results: []).menuEvidence?.matches, 0)
+        XCTAssertEqual(probe(records: sizes, results: [names[0]]).unknown, 2)
+        XCTAssertEqual(probe(records: sizes, results: nil).unknown, 2)
+        XCTAssertEqual(probe(records: sizes, labels: names + ["Unrelated"], results: names).unknown, 3)
+        XCTAssertEqual(probe(records: [otherOwner: 7], results: names).unknown, 2)
+        XCTAssertEqual(probe(records: [owner: 7, otherOwner: 2], results: names).unknown, 2)
+        XCTAssertEqual(probe(records: sizes, results: names) {
+            $0[TileKey(display: 1, tile: 0)]?.related = [12]
+        }.unknown, 2)
+    }
+}
+
+extension WindowLookupTests {
+    func testLeftDisplaySurplusProducesTwoBadgePlansWithNoWindowTitles() {
+        let primary = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let left = Screen(id: 3, primary: primary, only: false,
+            frame: CGRect(x: -1920, y: -46, width: 1920, height: 1080))
+        let screens = [Screen(id: 1, primary: primary, only: false, scale: 2),
+            Screen(id: 2, primary: primary, only: false,
+                frame: CGRect(x: 1512, y: 0, width: 1920, height: 1080)), left]
+        let records: [[String: Any]] = (1...7).map { id in
+            let rect = CGRect(x: -1920, y: -16, width: 1920, height: 1044)
+            return [
+                kCGWindowOwnerPID as String: NSNumber(value: 11),
+                kCGWindowLayer as String: NSNumber(value: 0),
+                kCGWindowNumber as String: NSNumber(value: id),
+                kCGWindowAlpha as String: NSNumber(value: 1.0),
+                kCGWindowBounds as String: rect.dictionaryRepresentation,
+            ]
+        }
+        let counts = WindowMenu.counts(records, screens: screens, pids: [11, 12])
+        XCTAssertEqual(counts, [WindowMenu.Owner(display: 3, pid: 11): 7])
+        for labels in [names, [names[0], names[0]]] {
+            let (original, fields) = page(3, names: labels)
+            var row = original
+            for j in row.tiles.indices {
+                row.tiles[j].rect = CGRect(x: -1136 + 192 * j, y: -24, width: 160, height: 90)
+            }
+            var rows = [row]
+            let windows = WindowCatalog(lookup: [11: .empty])
+            resolver.resolveRows(&rows, pending: fields, windows: windows, titles: true)
+            resolver.resolveWindowMenus(&rows, pending: fields, windows: windows,
+                counts: { counts }, titles: { _, sought in labels.filter(sought.contains) })
+            let plans = Survey(rows).badges(on: screens,
+                settings: Appearance())
+            XCTAssertEqual(plans.map(\.display), [3, 3])
+            XCTAssertEqual(plans.map(\.apps), [[terminal], [terminal]])
+            XCTAssertTrue(plans.allSatisfy { $0.title == nil && left.frame.contains($0.placement.frame) })
         }
     }
 }
